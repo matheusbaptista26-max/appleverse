@@ -626,7 +626,7 @@ export function App() {
   return (
     <div className="min-h-dvh bg-[var(--bg)] text-[var(--text)]">
       <div className="bg-[var(--accent)] px-4 py-2 text-center text-sm font-semibold text-white">
-        Cupom {COUPON_CODE}: 10% OFF · PAC grátis a partir de {BRL(FREE_PAC_THRESHOLD)} ·
+        Cupom {COUPON_CODE}: 5% OFF · PAC grátis a partir de {BRL(FREE_PAC_THRESHOLD)} ·
         Pagamento pelo Mercado Pago
       </div>
 
@@ -1101,7 +1101,7 @@ export function App() {
             ["Como funciona o pagamento?", "Ao finalizar o pedido, geramos um link de pagamento do Mercado Pago. Lá você paga com Pix, cartão de crédito em até 12x ou boleto, sem informar dados do cartão nesta loja."],
             ["Qual o prazo de entrega?", "Depende do seu CEP e da opção escolhida (PAC, SEDEX ou Expresso na Grande São Paulo). Use a calculadora de entrega acima para ver prazos e valores."],
             ["O iPhone é novo? Tem garantia?", "Sim: novo, lacrado, com nota fiscal, 1 ano de garantia oficial e 7 dias para troca em caso de defeito."],
-            ["O cupom APPLEVERSE10 vale para tudo?", "Vale para todo o catálogo: 10% de desconto sobre o subtotal, aplicado automaticamente no total do pedido."],
+            ["O cupom APPLEVERSE10 vale para tudo?", "Vale para todo o catálogo: 5% de desconto sobre o subtotal, aplicado automaticamente no total do pedido."],
           ].map(([q, a]) => (
             <details key={q} className="py-4">
               <summary className="cursor-pointer font-bold">{q}</summary>
@@ -1208,7 +1208,7 @@ export function App() {
                       const v = couponInput.trim().toUpperCase();
                       if (v === COUPON_CODE) {
                         setCoupon(v);
-                        setCouponMsg("Cupom aplicado: 10% de desconto.");
+                        setCouponMsg("Cupom aplicado: 5% de desconto.");
                       } else {
                         setCoupon(null);
                         setCouponMsg(`Cupom inválido. Experimente ${COUPON_CODE}.`);

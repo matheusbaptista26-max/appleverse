@@ -194,7 +194,7 @@ export const productById = (id: string): Product | undefined =>
   PRODUCTS.find((p) => p.id === id);
 
 export const COUPON_CODE = "APPLEVERSE10";
-export const COUPON_RATE = 0.1;
+export const COUPON_RATE = 0.05;
 /** PAC is free when the discounted subtotal reaches this (BRL). */
 export const FREE_PAC_THRESHOLD = 4999;
 
