@@ -1,0 +1,259 @@
+// AppleVerse catalog — the 11 iPhone SKUs plus the Apple Watch and Mac models,
+// colors and prices the owner listed; main prices are the owner's
+// suggested sale prices (sealed iPhones with Apple warranty). Shared by
+// the client (display) and the server (price validation at checkout;
+// client-sent prices are never trusted). The owner can override a SKU's
+// main price in the UI (stored in price_overrides).
+
+export interface ColorOpt {
+  name: string;
+  hex: string;
+}
+
+export type CamStyle =
+  | "triple"
+  | "plateau"
+  | "dual-v"
+  | "dual-d"
+  | "single-bar"
+  | "single";
+
+export interface Product {
+  id: string;
+  name: string;
+  category: "iphone" | "watch" | "mac";
+  gen: number;
+  line: "pro" | "base" | "especial" | "watch" | "mac";
+  screen: string;
+  chip: string;
+  cam: CamStyle;
+  /** Main price in BRL. */
+  price: number;
+  /** Reference price in BRL, 0 when none. */
+  old: number;
+  /** [label, extra BRL over main price] — one tier per SKU. */
+  storage: [string, number][];
+  colors: ColorOpt[];
+  badge: string;
+}
+
+const C: Record<string, ColorOpt> = {
+  preto: { name: "Preto", hex: "#33363a" },
+  branco: { name: "Branco", hex: "#f4f4f2" },
+  azul: { name: "Azul", hex: "#5b84ae" },
+  rosa: { name: "Rosa", hex: "#f2a9c4" },
+  verde: { name: "Verde", hex: "#8fbdb2" },
+  laranja: { name: "Laranja", hex: "#e87a3d" },
+  bordo: { name: "Bordô", hex: "#6e2434" },
+  vermelho: { name: "Vermelho", hex: "#b4232a" },
+  black: { name: "Black", hex: "#1c1c1e" },
+  starlight: { name: "Starlight", hex: "#e0d2bd" },
+  silver: { name: "Silver", hex: "#c7c9cc" },
+  midnight: { name: "Midnight", hex: "#2e3641" },
+  dourado: { name: "Dourado", hex: "#c9a86a" },
+  verdeWatch: { name: "Verde", hex: "#41584a" },
+  naturalLaranja: { name: "Natural · pulseira Laranja", hex: "#e87a3d" },
+  naturalAzul: { name: "Natural · pulseira Azul", hex: "#3f6391" },
+  naturalBranca: { name: "Natural · pulseira Branca", hex: "#f4f4f2" },
+  gray: { name: "Gray", hex: "#8e8e93" },
+  gold: { name: "Gold", hex: "#e3c8a8" },
+  spaceGray: { name: "Space Gray", hex: "#7d7e80" },
+  spaceBlack: { name: "Space Black", hex: "#2e2c2e" },
+};
+
+function P(
+  id: string,
+  name: string,
+  gen: number,
+  line: Product["line"],
+  screen: string,
+  chip: string,
+  cam: CamStyle,
+  price: number,
+  old: number,
+  storageLabel: string,
+  colorKeys: string[],
+  badge = "",
+): Product {
+  return {
+    id,
+    name,
+    category: "iphone",
+    gen,
+    line,
+    screen,
+    chip,
+    cam,
+    price,
+    old,
+    storage: [[storageLabel, 0]],
+    colors: colorKeys.map((k) => {
+      const c = C[k];
+      if (!c) throw new Error(`unknown color ${k}`);
+      return c;
+    }),
+    badge,
+  };
+}
+
+function W(
+  id: string,
+  name: string,
+  descriptor: string,
+  size: string,
+  price: number,
+  colorKeys: string[],
+  badge = "",
+): Product {
+  return {
+    id,
+    name,
+    category: "watch",
+    gen: 0,
+    line: "watch",
+    screen: size,
+    chip: descriptor,
+    cam: "single",
+    price,
+    old: 0,
+    storage: [[size, 0]],
+    colors: colorKeys.map((k) => {
+      const c = C[k];
+      if (!c) throw new Error(`unknown color ${k}`);
+      return c;
+    }),
+    badge,
+  };
+}
+
+function M(
+  id: string,
+  name: string,
+  descriptor: string,
+  chip: string,
+  config: string,
+  price: number,
+  colorKeys: string[],
+): Product {
+  return {
+    id,
+    name,
+    category: "mac",
+    gen: 0,
+    line: "mac",
+    screen: descriptor,
+    chip,
+    cam: "single",
+    price,
+    old: 0,
+    storage: [[config, 0]],
+    colors: colorKeys.map((k) => {
+      const c = C[k];
+      if (!c) throw new Error(`unknown color ${k}`);
+      return c;
+    }),
+    badge: "",
+  };
+}
+
+export const PRODUCTS: Product[] = [
+  P("iphone-18-pro-max-1tb", "iPhone 18 Pro Max 1 TB", 18, "pro", "6,9 pol.", "A20 Pro", "plateau", 14950, 0, "1 TB", ["preto", "azul", "bordo"], "Lançamento"),
+  P("iphone-18-pro-max-512", "iPhone 18 Pro Max 512 GB", 18, "pro", "6,9 pol.", "A20 Pro", "plateau", 12200, 0, "512 GB", ["preto", "branco", "azul", "bordo"], "Lançamento"),
+  P("iphone-18-pro-max-256", "iPhone 18 Pro Max 256 GB", 18, "pro", "6,9 pol.", "A20 Pro", "plateau", 10300, 0, "256 GB", ["preto", "branco", "bordo", "azul"], "Lançamento"),
+  P("iphone-18-pro-512", "iPhone 18 Pro 512 GB", 18, "pro", "6,3 pol.", "A20 Pro", "plateau", 10250, 0, "512 GB", ["branco", "preto", "bordo"], "Lançamento"),
+  P("iphone-18-pro-256", "iPhone 18 Pro 256 GB", 18, "pro", "6,3 pol.", "A20 Pro", "plateau", 9500, 0, "256 GB", ["preto", "azul", "bordo"], "Lançamento"),
+  P("iphone-17-pro-max-512", "iPhone 17 Pro Max 512 GB", 17, "pro", "6,9 pol.", "A19 Pro", "plateau", 10100, 0, "512 GB", ["branco", "azul"]),
+  P("iphone-17-pro-max-256", "iPhone 17 Pro Max 256 GB", 17, "pro", "6,9 pol.", "A19 Pro", "plateau", 9500, 0, "256 GB", ["laranja", "branco", "azul"]),
+  P("iphone-17-pro-256", "iPhone 17 Pro 256 GB", 17, "pro", "6,3 pol.", "A19 Pro", "plateau", 8500, 0, "256 GB", ["laranja", "branco", "azul"]),
+  P("iphone-17-256", "iPhone 17 256 GB", 17, "base", "6,3 pol.", "A19", "dual-v", 6100, 0, "256 GB", ["preto", "branco", "azul"]),
+  P("iphone-16-128", "iPhone 16 128 GB", 16, "base", "6,1 pol.", "A18", "dual-v", 6800, 0, "128 GB", ["rosa", "azul", "verde", "branco", "preto"]),
+  P("iphone-15-128", "iPhone 15 128 GB", 15, "base", "6,1 pol.", "A16 Bionic", "dual-d", 5150, 0, "128 GB", ["preto", "azul"]),
+  W("watch-ultra-2-49-2024", "Apple Watch Ultra 2 49 mm (2024)", "Ultra 2 · 2024", "49 mm", 8100, ["verdeWatch", "azul", "preto"]),
+  W("watch-ultra-2-49-2023", "Apple Watch Ultra 2 49 mm (2023)", "Ultra 2 · 2023", "49 mm", 5300, ["naturalLaranja", "naturalAzul", "naturalBranca"]),
+  W("watch-series-10-46", "Apple Watch Série 10 46 mm", "Série 10", "46 mm", 3790, ["dourado", "starlight", "preto"], "Destaque"),
+  W("watch-series-10-42", "Apple Watch Série 10 42 mm", "Série 10", "42 mm", 3820, ["preto", "rosa", "dourado"], "Destaque"),
+  W("watch-series-9-45", "Apple Watch Série 9 45 mm", "Série 9", "45 mm", 3300, ["starlight", "midnight", "silver", "rosa"]),
+  W("watch-series-9-41", "Apple Watch Série 9 41 mm", "Série 9", "41 mm", 3230, ["midnight", "starlight"]),
+  W("watch-se-44-2gen", "Apple Watch SE 44 mm (2ª geração)", "SE · 2ª geração", "44 mm", 2790, ["black", "starlight"], "Destaque"),
+  W("watch-se-40-2gen", "Apple Watch SE 40 mm (2ª geração)", "SE · 2ª geração", "40 mm", 2820, ["preto", "silver"], "Destaque"),
+  M("macbook-pro-m3-max-16-48-1tb", "MacBook Pro 16\" M3 Max · 48 GB + 1 TB", "Tela de 16 pol.", "Apple M3 Max", "48 GB + 1 TB", 32000, ["silver", "spaceBlack"]),
+  M("macbook-pro-m3-max-16-36-1tb", "MacBook Pro 16\" M3 Max · 36 GB + 1 TB", "Tela de 16 pol.", "Apple M3 Max", "36 GB + 1 TB", 30000, ["silver", "spaceBlack"]),
+  M("macbook-air-m2-15-16-1tb", "MacBook Air 15\" M2 · 16 GB + 1 TB (A2941)", "Tela de 15 pol.", "Apple M2", "16 GB + 1 TB", 13700, ["midnight"]),
+  M("macbook-air-m3-15-16-512", "MacBook Air 15\" M3 · 16 GB + 512 GB", "Tela de 15 pol.", "Apple M3", "16 GB + 512 GB", 12000, ["starlight", "spaceGray", "silver", "midnight"]),
+  M("macbook-air-m3-13-16-512", "MacBook Air 13\" M3 · 16 GB + 512 GB", "Tela de 13 pol.", "Apple M3", "16 GB + 512 GB", 11100, ["starlight", "midnight"]),
+  M("macbook-air-m3-13-8-512", "MacBook Air 13\" M3 · 8 GB + 512 GB", "Tela de 13 pol.", "Apple M3", "8 GB + 512 GB", 9800, ["starlight", "spaceGray"]),
+  M("macbook-air-m3-15-8-256", "MacBook Air 15\" M3 · 8 GB + 256 GB", "Tela de 15 pol.", "Apple M3", "8 GB + 256 GB", 8800, ["starlight", "spaceGray", "silver", "midnight"]),
+  M("macbook-air-m3-13-8-256", "MacBook Air 13\" M3 · 8 GB + 256 GB", "Tela de 13 pol.", "Apple M3", "8 GB + 256 GB", 8000, ["starlight", "spaceGray", "silver", "midnight"]),
+  M("macbook-air-m2-13-8-256", "MacBook Air 13\" M2 · 8 GB + 256 GB (A2941)", "Tela de 13 pol.", "Apple M2", "8 GB + 256 GB", 7050, ["starlight", "spaceGray", "silver"]),
+  M("macbook-air-m1-13-8-256", "MacBook Air 13\" M1 · 8 GB + 256 GB (A2681)", "Tela de 13 pol.", "Apple M1", "8 GB + 256 GB", 5900, ["gray", "gold"]),
+  M("mac-mini-m2-8-512", "Mac mini M2 · 8 GB + 512 GB (A2348)", "Desktop compacto", "Apple M2", "8 GB + 512 GB", 5900, ["silver"]),
+  M("mac-mini-m2-8-256", "Mac mini M2 · 8 GB + 256 GB", "Desktop compacto", "Apple M2", "8 GB + 256 GB", 5650, ["silver"]),
+];
+
+export const productById = (id: string): Product | undefined =>
+  PRODUCTS.find((p) => p.id === id);
+
+export const COUPON_CODE = "APPLEVERSE10";
+export const COUPON_RATE = 0.1;
+/** PAC is free when the discounted subtotal reaches this (BRL). */
+export const FREE_PAC_THRESHOLD = 4999;
+
+/* ---------- delivery calculator ---------- */
+
+export interface ShipOption {
+  id: "pac" | "sedex" | "expresso";
+  name: string;
+  days: string;
+  /** BRL */
+  price: number;
+}
+
+export interface ShipInfo {
+  cep: string;
+  region: string;
+  opts: ShipOption[];
+}
+
+// first CEP digit -> [region, PAC price, PAC days, SEDEX price, SEDEX days]
+const REGIONS: Record<string, [string, number, string, number, string]> = {
+  "0": ["Grande São Paulo", 19.9, "1–2 dias úteis", 34.9, "1 dia útil"],
+  "1": ["Interior de São Paulo", 24.9, "2–3 dias úteis", 42.9, "1–2 dias úteis"],
+  "2": ["Rio de Janeiro e Espírito Santo", 29.9, "3–5 dias úteis", 52.9, "2–3 dias úteis"],
+  "3": ["Minas Gerais", 29.9, "3–5 dias úteis", 52.9, "2–3 dias úteis"],
+  "4": ["Bahia e Sergipe", 39.9, "5–8 dias úteis", 74.9, "3–5 dias úteis"],
+  "5": ["Pernambuco, Alagoas, Paraíba e Rio Grande do Norte", 44.9, "6–9 dias úteis", 84.9, "3–6 dias úteis"],
+  "6": ["Ceará, Piauí, Maranhão, Pará, Amapá, Amazonas, Roraima e Acre", 54.9, "8–14 dias úteis", 109.9, "5–9 dias úteis"],
+  "7": ["Distrito Federal, Goiás, Tocantins, Mato Grosso, Mato Grosso do Sul e Rondônia", 39.9, "5–8 dias úteis", 74.9, "3–5 dias úteis"],
+  "8": ["Paraná e Santa Catarina", 29.9, "3–5 dias úteis", 52.9, "2–3 dias úteis"],
+  "9": ["Rio Grande do Sul", 34.9, "4–6 dias úteis", 62.9, "2–4 dias úteis"],
+};
+
+export function calcShipping(cepRaw: string): ShipInfo | null {
+  const cep = cepRaw.replace(/\D/g, "");
+  if (cep.length !== 8) return null;
+  const first = cep[0] ?? "";
+  const r = REGIONS[first];
+  if (!r) return null;
+  const opts: ShipOption[] = [
+    { id: "pac", name: "PAC (econômico)", days: r[2], price: r[1] },
+    { id: "sedex", name: "SEDEX (rápido)", days: r[4], price: r[3] },
+  ];
+  if (first === "0") {
+    opts.push({
+      id: "expresso",
+      name: "Expresso (mesmo dia, pedidos até 14h)",
+      days: "Hoje",
+      price: 49.9,
+    });
+  }
+  return { cep: `${cep.slice(0, 5)}-${cep.slice(5)}`, region: r[0], opts };
+}
+
+/** Effective shipping charge in BRL for a chosen option. */
+export function shippingCharge(
+  option: ShipOption,
+  discountedSubtotal: number,
+): number {
+  if (option.id === "pac" && discountedSubtotal >= FREE_PAC_THRESHOLD) return 0;
+  return option.price;
+}

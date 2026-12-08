@@ -1,0 +1,1839 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api, type CreateOrderArgs, type Order } from "./api";
+import {
+  COUPON_CODE,
+  COUPON_RATE,
+  FREE_PAC_THRESHOLD,
+  PRODUCTS,
+  calcShipping,
+  productById,
+  shippingCharge,
+  type Product,
+  type ShipInfo,
+} from "./catalog";
+import iphone18ProMaxPretoImg from "./assets/products/iphone-18-pro-max-preto.jpg";
+import iphone18ProMaxBrancoImg from "./assets/products/iphone-18-pro-max-branco.jpg";
+import iphone18ProMaxAzulImg from "./assets/products/iphone-18-pro-max-azul.jpg";
+import iphone18ProMaxBordoImg from "./assets/products/iphone-18-pro-max-bordo.jpg";
+import iphone18ProPretoImg from "./assets/products/iphone-18-pro-preto.jpg";
+import iphone18ProBrancoImg from "./assets/products/iphone-18-pro-branco.jpg";
+import iphone18ProAzulImg from "./assets/products/iphone-18-pro-azul.jpg";
+import iphone18ProBordoImg from "./assets/products/iphone-18-pro-bordo.jpg";
+import iphone17ProMaxLaranjaImg from "./assets/products/iphone-17-pro-max-laranja.jpg";
+import iphone17ProMaxBrancoImg from "./assets/products/iphone-17-pro-max-branco.jpg";
+import iphone17ProMaxAzulImg from "./assets/products/iphone-17-pro-max-azul.jpg";
+import iphone17ProLaranjaImg from "./assets/products/iphone-17-pro-laranja.jpg";
+import iphone17ProBrancoImg from "./assets/products/iphone-17-pro-branco.jpg";
+import iphone17ProAzulImg from "./assets/products/iphone-17-pro-azul.jpg";
+import iphone17PretoImg from "./assets/products/iphone-17-preto.jpg";
+import iphone17BrancoImg from "./assets/products/iphone-17-branco.jpg";
+import iphone17AzulImg from "./assets/products/iphone-17-azul.jpg";
+import iphone16RosaImg from "./assets/products/iphone-16-rosa.jpg";
+import iphone16AzulImg from "./assets/products/iphone-16-azul.jpg";
+import iphone16VerdeImg from "./assets/products/iphone-16-verde.jpg";
+import iphone16BrancoImg from "./assets/products/iphone-16-branco.jpg";
+import iphone16PretoImg from "./assets/products/iphone-16-preto.jpg";
+import iphone15PretoImg from "./assets/products/iphone-15-preto.jpg";
+import iphone15AzulImg from "./assets/products/iphone-15-azul.jpg";
+import watchUltra2VerdeImg from "./assets/products/watch-ultra-2-verde.jpg";
+import watchUltra2AzulImg from "./assets/products/watch-ultra-2-azul.jpg";
+import watchUltra2PretoImg from "./assets/products/watch-ultra-2-preto.jpg";
+import watchUltra2NaturalLaranjaImg from "./assets/products/watch-ultra-2-natural-laranja.jpg";
+import watchUltra2NaturalAzulImg from "./assets/products/watch-ultra-2-natural-azul.jpg";
+import watchUltra2NaturalBrancaImg from "./assets/products/watch-ultra-2-natural-branca.jpg";
+import watchSeries10PretoImg from "./assets/products/watch-series-10-preto.jpg";
+import watchSeries10RosaImg from "./assets/products/watch-series-10-rosa.jpg";
+import watchSeries10DouradoImg from "./assets/products/watch-series-10-dourado.jpg";
+import watchSeries10StarlightImg from "./assets/products/watch-series-10-starlight.jpg";
+import watchSeries9StarlightImg from "./assets/products/watch-series-9-starlight.jpg";
+import watchSeries9MidnightImg from "./assets/products/watch-series-9-midnight.jpg";
+import watchSeries9SilverImg from "./assets/products/watch-series-9-silver.jpg";
+import watchSeries9RosaImg from "./assets/products/watch-series-9-rosa.jpg";
+import watchSePretoImg from "./assets/products/watch-se-preto.jpg";
+import watchSeStarlightImg from "./assets/products/watch-se-starlight.jpg";
+import watchSeSilverImg from "./assets/products/watch-se-silver.jpg";
+import macbookPro16SilverImg from "./assets/products/macbook-pro-16-silver.jpg";
+import macbookPro16SpaceBlackImg from "./assets/products/macbook-pro-16-space-black.jpg";
+import macbookAir15StarlightImg from "./assets/products/macbook-air-15-starlight.jpg";
+import macbookAir15SpaceGrayImg from "./assets/products/macbook-air-15-space-gray.jpg";
+import macbookAir15SilverImg from "./assets/products/macbook-air-15-silver.jpg";
+import macbookAir15MidnightImg from "./assets/products/macbook-air-15-midnight.jpg";
+import macbookAir13StarlightImg from "./assets/products/macbook-air-13-starlight.jpg";
+import macbookAir13SpaceGrayImg from "./assets/products/macbook-air-13-space-gray.jpg";
+import macbookAir13SilverImg from "./assets/products/macbook-air-13-silver.jpg";
+import macbookAir13MidnightImg from "./assets/products/macbook-air-13-midnight.jpg";
+import macbookAirM1GrayImg from "./assets/products/macbook-air-m1-gray.jpg";
+import macbookAirM1GoldImg from "./assets/products/macbook-air-m1-gold.jpg";
+import macMiniM2SilverImg from "./assets/products/mac-mini-m2-silver.jpg";
+
+interface CartItem {
+  productId: string;
+  colorName: string;
+  colorHex: string;
+  storage: string;
+  qty: number;
+}
+
+const BRL = (v: number) =>
+  v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const BRLCents = (c: number) => BRL(c / 100);
+
+function load<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/* ---------- real product photos, one per model and color ---------- */
+
+const PRODUCT_IMAGES: Record<string, Record<string, string>> = {
+  "iphone-18-pro-max": { "Preto": iphone18ProMaxPretoImg, "Branco": iphone18ProMaxBrancoImg, "Azul": iphone18ProMaxAzulImg, "Bordô": iphone18ProMaxBordoImg },
+  "iphone-18-pro": { "Preto": iphone18ProPretoImg, "Branco": iphone18ProBrancoImg, "Azul": iphone18ProAzulImg, "Bordô": iphone18ProBordoImg },
+  "iphone-17-pro-max": { "Laranja": iphone17ProMaxLaranjaImg, "Branco": iphone17ProMaxBrancoImg, "Azul": iphone17ProMaxAzulImg },
+  "iphone-17-pro": { "Laranja": iphone17ProLaranjaImg, "Branco": iphone17ProBrancoImg, "Azul": iphone17ProAzulImg },
+  "iphone-17": { "Preto": iphone17PretoImg, "Branco": iphone17BrancoImg, "Azul": iphone17AzulImg },
+  "iphone-16": { "Rosa": iphone16RosaImg, "Azul": iphone16AzulImg, "Verde": iphone16VerdeImg, "Branco": iphone16BrancoImg, "Preto": iphone16PretoImg },
+  "iphone-15": { "Preto": iphone15PretoImg, "Azul": iphone15AzulImg },
+  "watch-ultra-2": { "Verde": watchUltra2VerdeImg, "Azul": watchUltra2AzulImg, "Preto": watchUltra2PretoImg, "Natural · pulseira Laranja": watchUltra2NaturalLaranjaImg, "Natural · pulseira Azul": watchUltra2NaturalAzulImg, "Natural · pulseira Branca": watchUltra2NaturalBrancaImg },
+  "watch-series-10": { "Preto": watchSeries10PretoImg, "Rosa": watchSeries10RosaImg, "Dourado": watchSeries10DouradoImg, "Starlight": watchSeries10StarlightImg },
+  "watch-series-9": { "Starlight": watchSeries9StarlightImg, "Midnight": watchSeries9MidnightImg, "Silver": watchSeries9SilverImg, "Rosa": watchSeries9RosaImg },
+  "watch-se": { "Black": watchSePretoImg, "Preto": watchSePretoImg, "Starlight": watchSeStarlightImg, "Silver": watchSeSilverImg },
+  "macbook-pro-16": { "Silver": macbookPro16SilverImg, "Space Black": macbookPro16SpaceBlackImg },
+  "macbook-air-15": { "Starlight": macbookAir15StarlightImg, "Space Gray": macbookAir15SpaceGrayImg, "Silver": macbookAir15SilverImg, "Midnight": macbookAir15MidnightImg },
+  "macbook-air-13": { "Starlight": macbookAir13StarlightImg, "Space Gray": macbookAir13SpaceGrayImg, "Silver": macbookAir13SilverImg, "Midnight": macbookAir13MidnightImg },
+  "macbook-air-m1": { "Gray": macbookAirM1GrayImg, "Gold": macbookAirM1GoldImg },
+  "mac-mini-m2": { "Silver": macMiniM2SilverImg },
+};
+
+function imageGroup(product: Product): string {
+  const id = product.id;
+  if (id.startsWith("iphone-18-pro-max")) return "iphone-18-pro-max";
+  if (id.startsWith("iphone-18-pro")) return "iphone-18-pro";
+  if (id.startsWith("iphone-17-pro-max")) return "iphone-17-pro-max";
+  if (id.startsWith("iphone-17-pro")) return "iphone-17-pro";
+  if (id.startsWith("iphone-17")) return "iphone-17";
+  if (id.startsWith("iphone-16")) return "iphone-16";
+  if (id.startsWith("iphone-15")) return "iphone-15";
+  if (id.startsWith("watch-ultra-2")) return "watch-ultra-2";
+  if (id.startsWith("watch-series-10")) return "watch-series-10";
+  if (id.startsWith("watch-series-9")) return "watch-series-9";
+  if (id.startsWith("watch-se")) return "watch-se";
+  if (id.startsWith("macbook-pro")) return "macbook-pro-16";
+  if (id.startsWith("macbook-air-m1")) return "macbook-air-m1";
+  if (id.includes("-15-")) return "macbook-air-15";
+  if (id.startsWith("macbook-air")) return "macbook-air-13";
+  return "mac-mini-m2";
+}
+
+function productImage(product: Product, colorName?: string): string {
+  const images = PRODUCT_IMAGES[imageGroup(product)] ?? {};
+  const firstColor = product.colors[0]?.name ?? "";
+  return (
+    (colorName ? images[colorName] : undefined) ??
+    images[firstColor] ??
+    Object.values(images)[0] ??
+    ""
+  );
+}
+
+function ProductPhoto({
+  product,
+  colorName,
+  className,
+}: {
+  product: Product;
+  colorName?: string;
+  className?: string;
+}) {
+  return (
+    <img
+      src={productImage(product, colorName)}
+      alt={
+        colorName
+          ? `Foto do ${product.name} na cor ${colorName}`
+          : `Foto do ${product.name}`
+      }
+      loading="lazy"
+      className={className}
+    />
+  );
+}
+
+/* ---------- small icons ---------- */
+
+const iconProps = {
+  width: 20,
+  height: 20,
+  viewBox: "0 0 24 24",
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: 2,
+  strokeLinecap: "round",
+  strokeLinejoin: "round",
+  "aria-hidden": true,
+} as const;
+
+const SearchIcon = () => (
+  <svg {...iconProps}><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>
+);
+const HeartIcon = ({ filled }: { filled?: boolean }) => (
+  <svg {...iconProps} fill={filled ? "currentColor" : "none"}>
+    <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
+  </svg>
+);
+const BagIcon = () => (
+  <svg {...iconProps}><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z" /><path d="M3 6h18" /><path d="M16 10a4 4 0 0 1-8 0" /></svg>
+);
+const ShieldIcon = ({ size = 20 }: { size?: number }) => (
+  <svg {...iconProps} width={size} height={size}><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /><path d="m9 12 2 2 4-4" /></svg>
+);
+const TruckIcon = () => (
+  <svg {...iconProps}><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2" /><path d="M15 18h-5" /><path d="M15 8h4l3 5v4a1 1 0 0 1-1 1h-2" /><circle cx="7" cy="18" r="2" /><circle cx="17" cy="18" r="2" /></svg>
+);
+const CardIcon = () => (
+  <svg {...iconProps}><rect x="2" y="5" width="20" height="14" rx="2" /><path d="M2 10h20" /></svg>
+);
+const RefreshIcon = () => (
+  <svg {...iconProps}><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /><path d="M8 16H3v5" /></svg>
+);
+const XIcon = () => (
+  <svg {...iconProps}><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
+);
+const CheckIcon = () => (
+  <svg {...iconProps}><path d="M20 6 9 17l-5-5" /></svg>
+);
+const SpinnerIcon = () => (
+  <svg {...iconProps} className="av-spinner"><path d="M21 12a9 9 0 1 1-6.2-8.56" /></svg>
+);
+
+const inputCls =
+  "w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-base outline-none focus:border-[var(--accent)]";
+const btnPrimary =
+  "inline-flex items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-6 py-3 font-bold text-[var(--on-accent)] transition hover:brightness-110 disabled:opacity-50";
+const btnSoft =
+  "inline-flex items-center justify-center gap-2 rounded-full bg-[var(--surface2)] px-5 py-2.5 font-semibold text-[var(--text)] transition hover:brightness-105 disabled:opacity-50";
+
+function formatCep(v: string): string {
+  const d = v.replace(/\D/g, "").slice(0, 8);
+  return d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d;
+}
+
+/* ---------- app ---------- */
+
+interface OrderCredential {
+  code: string;
+  token: string;
+}
+
+export function App() {
+  const [orderCredentials, setOrderCredentials] = useState<OrderCredential[]>(
+    () => load("av-order-credentials", []),
+  );
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        "av-order-credentials",
+        JSON.stringify(orderCredentials),
+      );
+    } catch { /* ignore */ }
+  }, [orderCredentials]);
+  const [storeOverrides, setStoreOverrides] = useState<
+    { productId: string; priceCents: number }[]
+  >([]);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [ordersLoading, setOrdersLoading] = useState(true);
+  const [currentOrder, setCurrentOrder] = useState<Order | null>(null);
+
+  const refreshStore = async () => {
+    try {
+      const data = await api.getStore();
+      setStoreOverrides(data.priceOverrides);
+    } catch {
+      /* catalog prices stay in effect */
+    }
+  };
+  const refreshOrders = async (creds: OrderCredential[]) => {
+    try {
+      const data = await api.listOrders({ limit: 20, credentials: creds });
+      setOrders(data.orders);
+    } catch {
+      /* keep the last loaded list */
+    } finally {
+      setOrdersLoading(false);
+    }
+  };
+  const refreshOrder = async (code: string, creds: OrderCredential[]) => {
+    try {
+      const data = await api.getOrder({
+        code,
+        token: creds.find((c) => c.code === code)?.token,
+      });
+      setCurrentOrder(data.order);
+      return data.order;
+    } catch {
+      return null;
+    }
+  };
+
+  useEffect(() => {
+    void refreshStore();
+  }, []);
+  useEffect(() => {
+    void refreshOrders(orderCredentials);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orderCredentials]);
+  useEffect(() => {
+    if (!orders.some((o) => o.status === "aguardando_link")) return;
+    const t = setInterval(() => void refreshOrders(orderCredentials), 4000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orders, orderCredentials]);
+
+  const overrides = useMemo(
+    () =>
+      new Map(storeOverrides.map((o) => [o.productId, o.priceCents])),
+    [storeOverrides],
+  );
+  const priceOf = (p: Product) => {
+    const cents = overrides.get(p.id);
+    return cents !== undefined ? cents / 100 : p.price;
+  };
+  const unitFor = (p: Product, storage: string) => {
+    const tier = p.storage.find(([label]) => label === storage);
+    return priceOf(p) + (tier ? tier[1] : 0);
+  };
+
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState<"all" | "iphone" | "watch" | "mac">("all");
+  const [gen, setGen] = useState<number | "all">("all");
+  const [line, setLine] = useState("");
+  const [sort, setSort] = useState("relevancia");
+  const [favOnly, setFavOnly] = useState(false);
+  const [favs, setFavs] = useState<string[]>(() => load("av-favs", []));
+  const [cardColor, setCardColor] = useState<Record<string, number>>({});
+  const [cart, setCart] = useState<CartItem[]>(() => load("av-cart", []));
+  const [couponInput, setCouponInput] = useState("");
+  const [coupon, setCoupon] = useState<string | null>(null);
+  const [couponMsg, setCouponMsg] = useState("");
+  const [shipInfo, setShipInfo] = useState<ShipInfo | null>(null);
+  const [shipChoiceId, setShipChoiceId] = useState<string>("pac");
+  const [cepCalc, setCepCalc] = useState("");
+  const [cepCalcError, setCepCalcError] = useState("");
+  const [cartOpen, setCartOpen] = useState(false);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [detailColor, setDetailColor] = useState(0);
+  const [detailStorage, setDetailStorage] = useState(0);
+  const [detailQty, setDetailQty] = useState(1);
+  const [detailCep, setDetailCep] = useState("");
+  const [detailShip, setDetailShip] = useState<ShipInfo | null>(null);
+  const [detailShipError, setDetailShipError] = useState("");
+  const [priceEdit, setPriceEdit] = useState("");
+  const [priceMsg, setPriceMsg] = useState("");
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [checkoutStep, setCheckoutStep] = useState<"form" | "paying">("form");
+  const [orderCode, setOrderCode] = useState<string | null>(null);
+  const [checkoutError, setCheckoutError] = useState("");
+  const [form, setForm] = useState({
+    name: "",
+    email: "",
+    phone: "",
+    cep: "",
+    address: "",
+    city: "",
+  });
+  const [toast, setToast] = useState("");
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showToast = (msg: string) => {
+    setToast(msg);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(""), 2800);
+  };
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("av-cart", JSON.stringify(cart));
+    } catch { /* ignore */ }
+  }, [cart]);
+  useEffect(() => {
+    try {
+      localStorage.setItem("av-favs", JSON.stringify(favs));
+    } catch { /* ignore */ }
+  }, [favs]);
+
+  useEffect(() => {
+    if (!orderCode) {
+      setCurrentOrder(null);
+      return;
+    }
+    let alive = true;
+    void refreshOrder(orderCode, orderCredentials);
+    const t = setInterval(async () => {
+      const o = await refreshOrder(orderCode, orderCredentials);
+      if (!alive || (o && o.status !== "aguardando_link")) clearInterval(t);
+    }, 3000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orderCode, orderCredentials]);
+
+  const [creatingOrder, setCreatingOrder] = useState(false);
+  const createOrder = {
+    isPending: creatingOrder,
+    mutate: (args: CreateOrderArgs) => {
+      void (async () => {
+        setCreatingOrder(true);
+        try {
+          const data = await api.createOrder(args);
+          const creds = [
+            { code: data.order.code, token: data.accessToken },
+            ...orderCredentials.filter((c) => c.code !== data.order.code),
+          ];
+          setOrderCredentials(creds);
+          setOrderCode(data.order.code);
+          setCurrentOrder(data.order);
+          setCheckoutStep("paying");
+          setCart([]);
+          setCoupon(null);
+          setCouponInput("");
+          void refreshOrders(creds);
+        } catch (e) {
+          setCheckoutError(
+            e instanceof Error ? e.message : "Não foi possível criar o pedido.",
+          );
+        } finally {
+          setCreatingOrder(false);
+        }
+      })();
+    },
+  };
+  const [retryingCheckout, setRetryingCheckout] = useState(false);
+  const retryCheckout = {
+    isPending: retryingCheckout,
+    mutate: (code: string) => {
+      void (async () => {
+        setRetryingCheckout(true);
+        try {
+          await api.retryCheckout({
+            code,
+            token: orderCredentials.find((c) => c.code === code)?.token,
+          });
+          void refreshOrders(orderCredentials);
+          if (code === orderCode) void refreshOrder(code, orderCredentials);
+        } catch (e) {
+          showToast(
+            e instanceof Error ? e.message : "Não foi possível tentar de novo.",
+          );
+        } finally {
+          setRetryingCheckout(false);
+        }
+      })();
+    },
+  };
+  const [savingPrice, setSavingPrice] = useState(false);
+  const setPrice = {
+    isPending: savingPrice,
+    mutate: (args: { productId: string; priceCents: number | null }) => {
+      void (async () => {
+        setSavingPrice(true);
+        try {
+          await api.setPrice(args);
+          setPriceMsg("Preço atualizado.");
+          void refreshStore();
+        } catch (e) {
+          setPriceMsg(
+            e instanceof Error ? e.message : "Não foi possível salvar.",
+          );
+        } finally {
+          setSavingPrice(false);
+        }
+      })();
+    },
+  };
+
+  const cartCount = cart.reduce((s, i) => s + i.qty, 0);
+  const cartUnit = (item: CartItem) => {
+    const p = productById(item.productId);
+    return p ? unitFor(p, item.storage) : 0;
+  };
+  const subtotal = cart.reduce((s, i) => s + cartUnit(i) * i.qty, 0);
+  const discount = coupon ? subtotal * COUPON_RATE : 0;
+  const shipChoice =
+    shipInfo?.opts.find((o) => o.id === shipChoiceId) ?? shipInfo?.opts[0];
+  const shipCost =
+    shipInfo && shipChoice
+      ? shippingCharge(shipChoice, subtotal - discount)
+      : 0;
+  const total = subtotal - discount + shipCost;
+
+  const addToCart = (p: Product, colorIdx: number, storageIdx: number, qty: number) => {
+    const color = p.colors[colorIdx] ?? p.colors[0];
+    const tier = p.storage[storageIdx] ?? p.storage[0];
+    if (!color || !tier) return;
+    setCart((prev) => {
+      const found = prev.find(
+        (i) =>
+          i.productId === p.id && i.colorName === color.name && i.storage === tier[0],
+      );
+      if (found) {
+        return prev.map((i) =>
+          i === found ? { ...i, qty: Math.min(9, i.qty + qty) } : i,
+        );
+      }
+      return [
+        ...prev,
+        {
+          productId: p.id,
+          colorName: color.name,
+          colorHex: color.hex,
+          storage: tier[0],
+          qty,
+        },
+      ];
+    });
+  };
+
+  const applyCep = (raw: string): ShipInfo | null => {
+    const info = calcShipping(raw);
+    if (info) {
+      setShipInfo(info);
+      setShipChoiceId(info.opts[0]?.id ?? "pac");
+    }
+    return info;
+  };
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = PRODUCTS.filter(
+      (p) =>
+        (category === "all" || p.category === category) &&
+        (p.category !== "iphone" || gen === "all" || p.gen === gen) &&
+        (!line || p.line === line) &&
+        (!favOnly || favs.includes(p.id)) &&
+        (!q ||
+          `${p.name} ${p.colors.map((c) => c.name).join(" ")} ${p.chip}`
+            .toLowerCase()
+            .includes(q)),
+    );
+    if (sort === "menor")
+      return [...list].sort(
+        (a, b) => (priceOf(a) || Infinity) - (priceOf(b) || Infinity),
+      );
+    if (sort === "maior") return [...list].sort((a, b) => priceOf(b) - priceOf(a));
+    if (sort === "novo")
+      return [...list].sort((a, b) => b.gen - a.gen || priceOf(b) - priceOf(a));
+    return list;
+    // priceOf reads overrides; recompute when they change
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, category, gen, line, favOnly, favs, sort, overrides]);
+
+  const detail = detailId ? productById(detailId) : undefined;
+  const openDetail = (p: Product) => {
+    setDetailId(p.id);
+    setDetailColor(cardColor[p.id] ?? 0);
+    setDetailStorage(0);
+    setDetailQty(1);
+    setDetailShip(null);
+    setDetailShipError("");
+    setPriceEdit("");
+    setPriceMsg("");
+  };
+
+  const openCheckout = () => {
+    if (!cart.length) {
+      showToast("Sua sacola está vazia");
+      return;
+    }
+    setCartOpen(false);
+    setDetailId(null);
+    setCheckoutStep("form");
+    setCheckoutError("");
+    if (shipInfo && !form.cep) setForm((f) => ({ ...f, cep: shipInfo.cep }));
+    setCheckoutOpen(true);
+  };
+
+  const submitCheckout = (e: React.FormEvent) => {
+    e.preventDefault();
+    setCheckoutError("");
+    const info = shipInfo && shipInfo.cep === formatCep(form.cep)
+      ? shipInfo
+      : applyCep(form.cep);
+    if (!info) {
+      setCheckoutError("Digite um CEP válido com 8 números para calcular a entrega.");
+      return;
+    }
+    const choice =
+      info.opts.find((o) => o.id === shipChoiceId) ?? info.opts[0];
+    if (!choice) {
+      setCheckoutError("Escolha uma opção de entrega.");
+      return;
+    }
+    createOrder.mutate({
+      items: cart.map((i) => ({
+        productId: i.productId,
+        color: i.colorName,
+        storage: i.storage,
+        qty: i.qty,
+      })),
+      coupon: coupon ?? undefined,
+      shippingOptionId: choice.id,
+      customer: { ...form, cep: info.cep },
+    });
+  };
+
+  const heroProduct = productById("iphone-18-pro-256");
+
+  return (
+    <div className="min-h-dvh bg-[var(--bg)] text-[var(--text)]">
+      <div className="bg-[var(--accent)] px-4 py-2 text-center text-sm font-semibold text-white">
+        Cupom {COUPON_CODE}: 10% OFF · PAC grátis a partir de {BRL(FREE_PAC_THRESHOLD)} ·
+        Pagamento pelo Mercado Pago
+      </div>
+
+      <header className="sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--surface)]/90 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+          <a href="#inicio" className="text-2xl font-extrabold tracking-tight">
+            Apple<span className="text-[var(--accent)]">Verse</span>
+          </a>
+          <nav className="flex gap-1 text-sm font-medium" aria-label="Navegação da loja">
+            <a className="rounded-lg px-2.5 py-2 hover:bg-[var(--surface2)]" href="#catalogo">Catálogo</a>
+            <a className="rounded-lg px-2.5 py-2 hover:bg-[var(--surface2)]" href="#entrega">Entrega</a>
+            <a className="rounded-lg px-2.5 py-2 hover:bg-[var(--surface2)]" href="#pedidos">Meus pedidos</a>
+          </nav>
+          <div className="relative order-4 w-full sm:order-none sm:w-auto sm:flex-1">
+            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 opacity-50">
+              <SearchIcon />
+            </span>
+            <input
+              aria-label="Buscar iPhone, Apple Watch, Mac, cor ou chip"
+              placeholder="Buscar iPhone, Apple Watch, Mac, cor…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              className="w-full rounded-full border border-[var(--border)] bg-[var(--surface2)] py-2.5 pl-10 pr-4 outline-none focus:border-[var(--accent)]"
+            />
+          </div>
+          <button
+            type="button"
+            aria-label="Ver favoritos"
+            aria-pressed={favOnly}
+            onClick={() => {
+              setFavOnly((v) => !v);
+              document.getElementById("catalogo")?.scrollIntoView({ behavior: "smooth" });
+            }}
+            className={`relative rounded-full border border-[var(--border)] p-2.5 ${favOnly ? "text-[var(--accent)]" : ""}`}
+          >
+            <HeartIcon filled={favOnly} />
+          </button>
+          <button
+            type="button"
+            aria-label={`Abrir sacola, ${cartCount} itens`}
+            onClick={() => setCartOpen(true)}
+            className="relative inline-flex items-center gap-2 rounded-full border border-[var(--border)] px-4 py-2.5 font-semibold"
+          >
+            <BagIcon /> Sacola
+            {cartCount > 0 && (
+              <span className="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-[var(--accent2)] px-1 text-xs font-extrabold text-white">
+                {cartCount}
+              </span>
+            )}
+          </button>
+        </div>
+      </header>
+
+      {/* hero */}
+      <section id="inicio" className="overflow-hidden bg-[#141013] text-[#f7f2f3]">
+        <div className="mx-auto grid max-w-6xl items-center gap-6 px-4 py-10 sm:py-14 md:grid-cols-2">
+          <div>
+            <span className="inline-block rounded-full border border-[#6b4350] px-3.5 py-1 text-sm font-bold text-[#f0c9d2]">
+              iPhone 18 Pro · Bordô
+            </span>
+            <h1 className="mt-4 text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-5xl">
+              iPhone 15 ao 18 Pro Max, Apple Watch e Mac.
+            </h1>
+            <p className="mt-4 max-w-md text-lg leading-relaxed text-[#c9b8bc]">
+              iPhones, Apple Watches, MacBooks e Mac mini selecionados nas cores disponíveis, com
+              entrega calculada pelo seu CEP e pagamento seguro pelo Mercado
+              Pago — Pix, cartão em até 12x ou boleto.
+            </p>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <a href="#catalogo" className={btnPrimary}>Ver o catálogo</a>
+              <a
+                href="#entrega"
+                className="inline-flex items-center justify-center rounded-full border border-[#6b4350] px-6 py-3 font-bold text-[#f7f2f3]"
+              >
+                Calcular entrega
+              </a>
+            </div>
+            {heroProduct && (
+              <p className="mt-6 text-[#c9b8bc]">
+                iPhone 18 Pro 256 GB por{" "}
+                <strong className="price-num text-xl text-white">
+                  {BRL(priceOf(heroProduct))}
+                </strong>{" "}
+                ou 12x de {BRL(priceOf(heroProduct) / 12)}
+              </p>
+            )}
+          </div>
+          <img
+            src={iphone18ProBordoImg}
+            alt="Foto do iPhone 18 Pro na cor bordô, visto de trás e de lado"
+            className="mx-auto max-h-[440px] w-auto rounded-[2rem] bg-white object-contain p-4 shadow-[0_30px_50px_rgba(0,0,0,0.55)]"
+          />
+        </div>
+      </section>
+
+      {/* benefits */}
+      <section className="mx-auto grid max-w-6xl grid-cols-1 gap-3 px-4 pt-6 sm:grid-cols-2 lg:grid-cols-4" aria-label="Vantagens da loja">
+        {[
+          { icon: <CardIcon />, title: "Pix, cartão ou boleto", text: "Pagamento processado pelo Mercado Pago, com a proteção da compra." },
+          { icon: <ShieldIcon />, title: "Lacrado, garantia Apple", text: "iPhones lacrados com garantia Apple, nota fiscal e 7 dias para troca." },
+          { icon: <TruckIcon />, title: "Entrega para todo o Brasil", text: `PAC grátis em compras a partir de ${BRL(FREE_PAC_THRESHOLD)}.` },
+          { icon: <RefreshIcon />, title: "Até 12x no cartão", text: "Parcele em até 12 vezes e acompanhe o pedido em Meus pedidos." },
+        ].map((b) => (
+          <div key={b.title} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
+            <span className="text-[var(--accent)]">{b.icon}</span>
+            <h3 className="mt-2 font-bold">{b.title}</h3>
+            <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{b.text}</p>
+          </div>
+        ))}
+      </section>
+
+      {/* catalog */}
+      <main id="catalogo" className="mx-auto max-w-6xl px-4 pt-10">
+        <h2 className="text-3xl font-extrabold tracking-tight">Catálogo</h2>
+        <p className="mt-1 text-[var(--dim)]">
+          Do iPhone 15 ao iPhone 18 Pro Max, Apple Watch e Mac — escolha a
+          cor abaixo de cada produto e veja a foto dela.
+        </p>
+
+        <div className="mt-5 flex flex-wrap items-center gap-2">
+          {(
+            [
+              ["all", "Todos"],
+              ["iphone", "iPhone"],
+              ["watch", "Apple Watch"],
+              ["mac", "Mac"],
+            ] as const
+          ).map(([c, label]) => (
+            <button
+              key={c}
+              type="button"
+              aria-pressed={category === c}
+              onClick={() => setCategory(c)}
+              className={`rounded-full border px-4 py-2 font-semibold ${
+                category === c
+                  ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]"
+                  : "border-[var(--border)] bg-[var(--surface)]"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+          {(category === "all" || category === "iphone") &&
+            ([ "all", 18, 17, 16, 15 ] as const).map((g) => (
+            <button
+              key={String(g)}
+              type="button"
+              aria-pressed={gen === g}
+              onClick={() => setGen(g)}
+              className={`rounded-full border px-4 py-2 font-semibold ${
+                gen === g
+                  ? "border-[var(--text)] bg-[var(--text)] text-[var(--bg)]"
+                  : "border-[var(--border)] bg-[var(--surface)]"
+              }`}
+            >
+                {g === "all" ? "Todas as gerações" : `iPhone ${g}`}
+              </button>
+            ))}
+          {(category === "all" || category === "iphone") && (
+          <select
+            aria-label="Filtrar por linha"
+            value={line}
+            onChange={(e) => setLine(e.target.value)}
+            className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 font-semibold"
+          >
+            <option value="">Todas as linhas</option>
+            <option value="pro">Pro</option>
+            <option value="base">Base</option>
+            <option value="especial">Especiais</option>
+          </select>
+          )}
+          <select
+            aria-label="Ordenar catálogo"
+            value={sort}
+            onChange={(e) => setSort(e.target.value)}
+            className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 font-semibold"
+          >
+            <option value="relevancia">Relevância</option>
+            <option value="novo">Mais novos</option>
+            <option value="menor">Menor preço</option>
+            <option value="maior">Maior preço</option>
+          </select>
+          <span className="ml-auto text-sm text-[var(--dim)]">
+            {visible.length} modelo(s)
+          </span>
+        </div>
+
+        {visible.length === 0 ? (
+          <div className="py-16 text-center">
+            <h3 className="text-xl font-bold">Nenhum modelo encontrado</h3>
+            <p className="mt-2 text-[var(--dim)]">
+              Ajuste a busca ou limpe os filtros para ver o catálogo completo.
+            </p>
+            <button
+              type="button"
+              className={`${btnSoft} mt-4`}
+              onClick={() => {
+                setQuery("");
+                setCategory("all");
+                setGen("all");
+                setLine("");
+                setFavOnly(false);
+              }}
+            >
+              Limpar filtros
+            </button>
+          </div>
+        ) : (
+          <div className="mt-6 grid grid-cols-1 gap-4 pb-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {visible.map((p) => {
+              const ci = cardColor[p.id] ?? 0;
+              const color = p.colors[ci] ?? p.colors[0];
+              const price = priceOf(p);
+              const fav = favs.includes(p.id);
+              if (!color) return null;
+              return (
+                <article
+                  key={p.id}
+                  className="relative flex flex-col rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-5"
+                >
+                  {p.badge && (
+                    <span className="absolute left-4 top-4 rounded-full bg-[var(--accent2)] px-2.5 py-0.5 text-xs font-extrabold text-white">
+                      {p.badge}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    aria-label={fav ? `Remover ${p.name} dos favoritos` : `Favoritar ${p.name}`}
+                    aria-pressed={fav}
+                    onClick={() =>
+                      setFavs((prev) =>
+                        fav ? prev.filter((f) => f !== p.id) : [...prev, p.id],
+                      )
+                    }
+                    className={`absolute right-3 top-3 rounded-full p-2 ${fav ? "text-[var(--accent)]" : "text-[var(--dim)]"}`}
+                  >
+                    <HeartIcon filled={fav} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Ver detalhes do ${p.name}`}
+                    onClick={() => openDetail(p)}
+                    className="block w-full"
+                  >
+                    <ProductPhoto
+                      product={p}
+                      colorName={color.name}
+                      className="h-52 w-full rounded-2xl bg-white object-contain p-2"
+                    />
+                  </button>
+                  <h3 className="mt-3 text-lg font-bold">{p.name}</h3>
+                  <p className="text-sm text-[var(--dim)]">
+                    {p.category === "watch"
+                      ? `Caixa de ${p.screen} · ${p.chip}`
+                      : p.category === "mac"
+                        ? `${p.screen} · Chip ${p.chip} · ${p.storage[0]?.[0] ?? ""}`
+                        : `Tela de ${p.screen} · Chip ${p.chip}`}
+                  </p>
+                  {p.category === "iphone" && (
+                    <p className="mt-1.5 inline-flex w-fit items-center gap-1.5 rounded-full bg-[var(--ok)]/12 px-2.5 py-1 text-xs font-extrabold text-[var(--ok)]">
+                      <ShieldIcon size={13} /> Lacrado · Garantia Apple
+                    </p>
+                  )}
+                  <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label={`Cores do ${p.name}`}>
+                    {p.colors.map((c, i) => (
+                      <button
+                        key={c.name}
+                        type="button"
+                        aria-label={`Cor ${c.name} do ${p.name}`}
+                        aria-pressed={i === ci}
+                        title={c.name}
+                        onClick={() => setCardColor((prev) => ({ ...prev, [p.id]: i }))}
+                        className={`h-8 w-8 rounded-full border ${
+                          i === ci
+                            ? "ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-[var(--surface)]"
+                            : "border-black/15"
+                        }`}
+                        style={{ background: c.hex }}
+                      />
+                    ))}
+                  </div>
+                  <p className="mt-2 text-sm text-[var(--dim)]">
+                    {color.name} · {p.colors.length} cores
+                  </p>
+                  <div className="mt-3">
+                    {p.old > 0 && (
+                      <span className="price-num text-sm text-[var(--dim)]">
+                        Referência:{" "}
+                        <span className={p.old > price ? "line-through" : ""}>
+                          {BRL(p.old)}
+                        </span>
+                      </span>
+                    )}
+                    {price > 0 ? (
+                      <>
+                        <div className="price-num text-2xl font-extrabold tracking-tight">
+                          {BRL(price)}
+                        </div>
+                        <p className="price-num text-sm text-[var(--dim)]">
+                          ou 12x de {BRL(price / 12)} no cartão
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <div className="text-2xl font-extrabold tracking-tight">
+                          Preço a definir
+                        </div>
+                        <p className="text-sm text-[var(--dim)]">
+                          Valor ainda não informado para este modelo.
+                        </p>
+                      </>
+                    )}
+                  </div>
+                  <div className="mt-4 flex gap-2">
+                    <button
+                      type="button"
+                      disabled={price <= 0}
+                      className={`${btnSoft} flex-1`}
+                      onClick={() => {
+                        addToCart(p, ci, 0, 1);
+                        showToast(`${p.name} adicionado à sacola`);
+                      }}
+                    >
+                      Adicionar
+                    </button>
+                    <button
+                      type="button"
+                      className={`${btnPrimary} flex-1 px-4 py-2.5`}
+                      onClick={() => openDetail(p)}
+                    >
+                      {price > 0 ? "Comprar" : "Ver detalhes"}
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </main>
+
+      {/* delivery calculator */}
+      <section id="entrega" className="mx-auto max-w-6xl px-4 pt-10">
+        <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-7">
+          <h2 className="text-2xl font-extrabold tracking-tight">Calcular entrega</h2>
+          <p className="mt-1 text-[var(--dim)]">
+            Informe seu CEP para ver prazos e valores de frete.
+          </p>
+          <form
+            className="mt-4 flex max-w-md gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const info = applyCep(cepCalc);
+              setCepCalcError(info ? "" : "Digite um CEP válido com 8 números.");
+            }}
+          >
+            <input
+              aria-label="Seu CEP para calcular a entrega"
+              inputMode="numeric"
+              placeholder="00000-000"
+              value={cepCalc}
+              onChange={(e) => setCepCalc(formatCep(e.target.value))}
+              className={inputCls}
+            />
+            <button type="submit" className={btnPrimary}>Calcular</button>
+          </form>
+          {cepCalcError && (
+            <p className="mt-3 font-medium text-[var(--accent)]" role="alert">{cepCalcError}</p>
+          )}
+          {shipInfo && (
+            <div className="mt-4 max-w-xl">
+              <p className="text-[var(--dim)]">
+                Entrega para <strong className="text-[var(--text)]">{shipInfo.cep}</strong> — {shipInfo.region}:
+              </p>
+              <ul className="mt-2 divide-y divide-[var(--border)]">
+                {shipInfo.opts.map((o) => {
+                  const free = o.id === "pac" && subtotal - discount >= FREE_PAC_THRESHOLD;
+                  return (
+                    <li key={o.id} className="flex items-center justify-between gap-3 py-3">
+                      <span>
+                        <strong>{o.name}</strong>
+                        <span className="block text-sm text-[var(--dim)]">{o.days}</span>
+                      </span>
+                      <span className={`price-num font-bold ${free ? "text-[var(--ok)]" : ""}`}>
+                        {free ? "Grátis" : BRL(o.price)}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+              {subtotal - discount < FREE_PAC_THRESHOLD && (
+                <p className="text-sm text-[var(--dim)]">
+                  Faltam {BRL(FREE_PAC_THRESHOLD - (subtotal - discount))} em compras
+                  para o PAC sair grátis.
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* orders */}
+      <section id="pedidos" className="mx-auto max-w-6xl px-4 pt-10">
+        <h2 className="text-2xl font-extrabold tracking-tight">Meus pedidos</h2>
+        {ordersLoading ? (
+          <p className="mt-3 text-[var(--dim)]">Carregando pedidos…</p>
+        ) : orders.length === 0 ? (
+          <p className="mt-3 text-[var(--dim)]">
+            Nenhum pedido ainda. Quando você finalizar uma compra, o pedido e o
+            link de pagamento do Mercado Pago aparecem aqui.
+          </p>
+        ) : (
+          <ul className="mt-4 grid gap-3 sm:grid-cols-2">
+            {orders.map((o) => (
+              <li key={o.code} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <strong>Pedido {o.code}</strong>
+                  <OrderStatus order={o} />
+                </div>
+                <p className="mt-2 text-sm text-[var(--dim)]">
+                  {o.items.map((i) => `${i.qty}x ${i.name} ${i.color}`).join(" · ")}
+                </p>
+                <p className="mt-1 text-sm text-[var(--dim)]">
+                  {o.shippingLabel} · CEP {o.cep}
+                </p>
+                <p className="price-num mt-2 text-lg font-extrabold">
+                  {BRLCents(o.totalCents)}
+                </p>
+                <p className="text-xs text-[var(--dim)]">
+                  {new Date(o.createdAt).toLocaleString("pt-BR")}
+                </p>
+                {o.status === "link_pronto" && o.initPoint && (
+                  <a
+                    href={o.initPoint}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={`${btnPrimary} mt-3 w-full`}
+                  >
+                    Pagar no Mercado Pago
+                  </a>
+                )}
+                {o.status === "aguardando_link" && (
+                  <p className="mt-3 inline-flex items-center gap-2 text-sm font-medium text-[var(--dim)]">
+                    <SpinnerIcon /> Gerando link de pagamento…
+                  </p>
+                )}
+                {o.status === "falhou" && (
+                  <div className="mt-3">
+                    <p className="text-sm font-medium text-[var(--accent)]">
+                      {o.error ?? "Não foi possível gerar o link de pagamento."}
+                    </p>
+                    <button
+                      type="button"
+                      className={`${btnSoft} mt-2`}
+                      disabled={retryCheckout.isPending}
+                      onClick={() => retryCheckout.mutate(o.code)}
+                    >
+                      Gerar link novamente
+                    </button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {/* FAQ */}
+      <section className="mx-auto max-w-6xl px-4 pt-10" aria-label="Perguntas frequentes">
+        <h2 className="text-2xl font-extrabold tracking-tight">Perguntas frequentes</h2>
+        <div className="mt-4 divide-y divide-[var(--border)] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-5">
+          {[
+            ["Como funciona o pagamento?", "Ao finalizar o pedido, geramos um link de pagamento do Mercado Pago. Lá você paga com Pix, cartão de crédito em até 12x ou boleto, sem informar dados do cartão nesta loja."],
+            ["Qual o prazo de entrega?", "Depende do seu CEP e da opção escolhida (PAC, SEDEX ou Expresso na Grande São Paulo). Use a calculadora de entrega acima para ver prazos e valores."],
+            ["O iPhone é novo? Tem garantia?", "Sim: novo, lacrado, com nota fiscal, 1 ano de garantia oficial e 7 dias para troca em caso de defeito."],
+            ["O cupom APPLEVERSE10 vale para tudo?", "Vale para todo o catálogo: 10% de desconto sobre o subtotal, aplicado automaticamente no total do pedido."],
+          ].map(([q, a]) => (
+            <details key={q} className="py-4">
+              <summary className="cursor-pointer font-bold">{q}</summary>
+              <p className="mt-2 leading-relaxed text-[var(--dim)]">{a}</p>
+            </details>
+          ))}
+        </div>
+      </section>
+
+      <footer className="mx-auto max-w-6xl px-4 pb-10 pt-10 text-sm text-[var(--dim)]">
+        <p className="text-base font-extrabold text-[var(--text)]">
+          Apple<span className="text-[var(--accent)]">Verse</span>
+        </p>
+        <p className="mt-2">
+          Pagamentos processados pelo Mercado Pago. Loja independente; iPhone é
+          marca da Apple Inc.
+        </p>
+      </footer>
+
+      {/* cart drawer */}
+      {cartOpen && (
+        <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Sacola de compras">
+          <button
+            type="button"
+            aria-label="Fechar sacola"
+            className="absolute inset-0 h-full w-full bg-black/50"
+            onClick={() => setCartOpen(false)}
+          />
+          <aside className="absolute right-0 top-0 flex h-full w-full max-w-md flex-col bg-[var(--surface)] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-4">
+              <h3 className="text-xl font-extrabold">Sua sacola</h3>
+              <button type="button" aria-label="Fechar" onClick={() => setCartOpen(false)} className="rounded-full p-2 hover:bg-[var(--surface2)]">
+                <XIcon />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto px-5 py-4">
+              {cart.length === 0 ? (
+                <div className="py-10 text-center">
+                  <h4 className="text-lg font-bold">Sua sacola está vazia</h4>
+                  <p className="mt-2 text-[var(--dim)]">Escolha um iPhone, Apple Watch ou Mac no catálogo para começar.</p>
+                  <button type="button" className={`${btnPrimary} mt-4`} onClick={() => setCartOpen(false)}>
+                    Ver o catálogo
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <ul className="divide-y divide-[var(--border)]">
+                    {cart.map((item, idx) => {
+                      const p = productById(item.productId);
+                      if (!p) return null;
+                      return (
+                        <li key={`${item.productId}-${item.colorName}-${item.storage}`} className="flex gap-3 py-4">
+                          <ProductPhoto product={p} colorName={item.colorName} className="h-24 w-20 shrink-0 rounded-xl bg-white object-contain p-1" />
+                          <div className="flex-1">
+                            <h4 className="font-bold">{p.name}</h4>
+                            <p className="text-sm text-[var(--dim)]">{item.colorName} · {item.storage}</p>
+                            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-1 py-0.5">
+                                <button
+                                  type="button"
+                                  aria-label={`Diminuir quantidade do ${p.name}`}
+                                  className="px-2.5 py-1 font-bold"
+                                  onClick={() =>
+                                    setCart((prev) =>
+                                      prev
+                                        .map((i, j) => (j === idx ? { ...i, qty: i.qty - 1 } : i))
+                                        .filter((i) => i.qty >= 1),
+                                    )
+                                  }
+                                >−</button>
+                                <b className="min-w-5 text-center">{item.qty}</b>
+                                <button
+                                  type="button"
+                                  aria-label={`Aumentar quantidade do ${p.name}`}
+                                  className="px-2.5 py-1 font-bold"
+                                  onClick={() =>
+                                    setCart((prev) =>
+                                      prev.map((i, j) =>
+                                        j === idx ? { ...i, qty: Math.min(9, i.qty + 1) } : i,
+                                      ),
+                                    )
+                                  }
+                                >+</button>
+                              </span>
+                              <b className="price-num">{BRL(cartUnit(item) * item.qty)}</b>
+                            </div>
+                            <button
+                              type="button"
+                              className="mt-1 text-sm font-medium text-[var(--accent)]"
+                              onClick={() => setCart((prev) => prev.filter((_, j) => j !== idx))}
+                            >
+                              Remover
+                            </button>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+
+                  <form
+                    className="mt-4 flex gap-2"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const v = couponInput.trim().toUpperCase();
+                      if (v === COUPON_CODE) {
+                        setCoupon(v);
+                        setCouponMsg("Cupom aplicado: 10% de desconto.");
+                      } else {
+                        setCoupon(null);
+                        setCouponMsg(`Cupom inválido. Experimente ${COUPON_CODE}.`);
+                      }
+                    }}
+                  >
+                    <input
+                      aria-label="Cupom de desconto"
+                      placeholder="Cupom de desconto"
+                      value={couponInput}
+                      onChange={(e) => setCouponInput(e.target.value)}
+                      className={inputCls}
+                    />
+                    <button type="submit" className={btnSoft}>Aplicar</button>
+                  </form>
+                  {couponMsg && <p className="mt-2 text-sm font-medium">{couponMsg}</p>}
+
+                  <form
+                    className="mt-5"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const info = applyCep(cepCalc);
+                      if (!info) showToast("Digite um CEP válido com 8 números");
+                    }}
+                  >
+                    <label className="font-semibold" htmlFor="cart-cep">Entrega (CEP)</label>
+                    <span className="mt-1.5 flex gap-2">
+                      <input
+                        id="cart-cep"
+                        aria-label="CEP para calcular a entrega"
+                        inputMode="numeric"
+                        placeholder="00000-000"
+                        value={cepCalc || (shipInfo?.cep ?? "")}
+                        onChange={(e) => setCepCalc(formatCep(e.target.value))}
+                        className={inputCls}
+                      />
+                      <button type="submit" className={btnSoft}>Calcular</button>
+                    </span>
+                  </form>
+                  {shipInfo && (
+                    <div className="mt-3 space-y-2">
+                      {shipInfo.opts.map((o) => {
+                        const free = o.id === "pac" && subtotal - discount >= FREE_PAC_THRESHOLD;
+                        return (
+                          <label
+                            key={o.id}
+                            className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--border)] px-4 py-3"
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <input
+                                type="radio"
+                                name="ship-cart"
+                                aria-label={`Entrega ${o.name}, ${o.days}`}
+                                value={o.id}
+                                checked={(shipChoice?.id ?? "pac") === o.id}
+                                onChange={() => setShipChoiceId(o.id)}
+                                className="h-5 w-5 accent-[var(--accent)]"
+                              />
+                              <span>
+                                <strong>{o.name}</strong>
+                                <span className="block text-sm text-[var(--dim)]">{o.days} · {shipInfo.region}</span>
+                              </span>
+                            </span>
+                            <span className={`price-num font-bold ${free ? "text-[var(--ok)]" : ""}`}>
+                              {free ? "Grátis" : BRL(o.price)}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+            {cart.length > 0 && (
+              <div className="border-t border-[var(--border)] px-5 py-4 pb-safe">
+                <dl className="space-y-1.5">
+                  <div className="flex justify-between"><dt>Subtotal</dt><dd className="price-num">{BRL(subtotal)}</dd></div>
+                  {discount > 0 && (
+                    <div className="flex justify-between text-[var(--ok)]">
+                      <dt>Cupom {COUPON_CODE}</dt><dd className="price-num">−{BRL(discount)}</dd>
+                    </div>
+                  )}
+                  <div className="flex justify-between">
+                    <dt>Frete</dt>
+                    <dd className="price-num">{shipInfo ? (shipCost ? BRL(shipCost) : "Grátis") : "Calcule pelo CEP"}</dd>
+                  </div>
+                  <div className="flex justify-between text-lg font-extrabold">
+                    <dt>Total</dt><dd className="price-num">{BRL(total)}</dd>
+                  </div>
+                  <div className="flex justify-between text-sm text-[var(--dim)]">
+                    <dt>Ou em até 12x no cartão</dt><dd className="price-num">{BRL(total / 12)}/mês</dd>
+                  </div>
+                </dl>
+                <button type="button" className={`${btnPrimary} mt-4 w-full`} onClick={openCheckout}>
+                  Finalizar compra
+                </button>
+                <p className="mt-2 text-center text-xs text-[var(--dim)]">
+                  Pagamento pelo Mercado Pago: Pix, cartão ou boleto.
+                </p>
+              </div>
+            )}
+          </aside>
+        </div>
+      )}
+
+      {/* product detail */}
+      {detail && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={`Detalhes do ${detail.name}`}>
+          <button
+            type="button"
+            aria-label="Fechar detalhes"
+            className="absolute inset-0 h-full w-full bg-black/50"
+            onClick={() => setDetailId(null)}
+          />
+          <div className="relative max-h-[94dvh] w-full max-w-3xl overflow-y-auto rounded-t-3xl bg-[var(--surface)] p-5 pb-safe sm:rounded-3xl sm:p-7">
+            <button
+              type="button"
+              aria-label="Fechar"
+              onClick={() => setDetailId(null)}
+              className="absolute right-4 top-4 rounded-full p-2 hover:bg-[var(--surface2)]"
+            >
+              <XIcon />
+            </button>
+            {(() => {
+              const color = detail.colors[detailColor] ?? detail.colors[0];
+              const tier = detail.storage[detailStorage] ?? detail.storage[0];
+              if (!color || !tier) return null;
+              const unit = unitFor(detail, tier[0]);
+              return (
+                <div className="grid gap-6 sm:grid-cols-[16rem_1fr]">
+                  <div className="grid place-items-center self-start rounded-[var(--radius)] bg-white px-4 py-6">
+                    <ProductPhoto product={detail} colorName={color.name} className="max-h-72 w-full object-contain" />
+                  </div>
+                  <div>
+                    <h2 className="pr-8 text-2xl font-extrabold tracking-tight">{detail.name}</h2>
+                    <p className="mt-1 text-[var(--dim)]">
+                      {detail.category === "watch"
+                        ? `Caixa de ${detail.screen} · ${detail.chip}`
+                        : detail.category === "mac"
+                          ? `${detail.screen} · Chip ${detail.chip}`
+                          : `Tela de ${detail.screen} · Chip ${detail.chip} · Lacrado, com garantia Apple e nota fiscal`}
+                    </p>
+                    <p className="mt-4 font-semibold">Cor: {color.name}</p>
+                    <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Escolher cor">
+                      {detail.colors.map((c, i) => (
+                        <button
+                          key={c.name}
+                          type="button"
+                          aria-label={`Cor ${c.name}`}
+                          aria-pressed={i === detailColor}
+                          title={c.name}
+                          onClick={() => {
+                            setDetailColor(i);
+                            setCardColor((prev) => ({ ...prev, [detail.id]: i }));
+                          }}
+                          className={`h-10 w-10 rounded-full border ${
+                            i === detailColor
+                              ? "ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-[var(--surface)]"
+                              : "border-black/15"
+                          }`}
+                          style={{ background: c.hex }}
+                        />
+                      ))}
+                    </div>
+                    <p className="mt-4 font-semibold">
+                      {detail.category === "watch" ? "Tamanho da caixa" : detail.category === "mac" ? "Memória e armazenamento" : "Armazenamento"}
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label={detail.category === "watch" ? "Escolher tamanho da caixa" : detail.category === "mac" ? "Escolher memória e armazenamento" : "Escolher armazenamento"}>
+                      {detail.storage.map(([label], i) => (
+                        <button
+                          key={label}
+                          type="button"
+                          aria-pressed={i === detailStorage}
+                          onClick={() => setDetailStorage(i)}
+                          className={`rounded-full border px-4 py-2 font-semibold ${
+                            i === detailStorage
+                              ? "border-[var(--text)] bg-[var(--text)] text-[var(--bg)]"
+                              : "border-[var(--border)]"
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="mt-4 font-semibold">Quantidade</p>
+                    <span className="mt-2 inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-1 py-0.5">
+                      <button type="button" aria-label="Diminuir quantidade" className="px-3 py-1 font-bold" onClick={() => setDetailQty((q) => Math.max(1, q - 1))}>−</button>
+                      <b className="min-w-5 text-center">{detailQty}</b>
+                      <button type="button" aria-label="Aumentar quantidade" className="px-3 py-1 font-bold" onClick={() => setDetailQty((q) => Math.min(9, q + 1))}>+</button>
+                    </span>
+                    <div className="mt-5">
+                      {detail.old > 0 && (
+                        <span className="price-num text-sm text-[var(--dim)]">
+                          Referência:{" "}
+                          <span className={detail.old > unit ? "line-through" : ""}>{BRL(detail.old)}</span>
+                        </span>
+                      )}
+                      {unit > 0 ? (
+                        <>
+                          <div className="price-num text-3xl font-extrabold tracking-tight">{BRL(unit)}</div>
+                          <p className="price-num text-sm text-[var(--dim)]">
+                            ou 12x de {BRL(unit / 12)} no cartão · Pix e boleto no Mercado Pago
+                          </p>
+                        </>
+                      ) : (
+                        <>
+                          <div className="text-3xl font-extrabold tracking-tight">Preço a definir</div>
+                          <p className="text-sm text-[var(--dim)]">
+                            O valor deste modelo ainda não foi informado.
+                          </p>
+                        </>
+                      )}
+                    </div>
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={unit <= 0}
+                        className={btnSoft}
+                        onClick={() => {
+                          addToCart(detail, detailColor, detailStorage, detailQty);
+                          setDetailId(null);
+                          setCartOpen(true);
+                        }}
+                      >
+                        Adicionar à sacola
+                      </button>
+                      <button
+                        type="button"
+                        disabled={unit <= 0}
+                        className={btnPrimary}
+                        onClick={() => {
+                          addToCart(detail, detailColor, detailStorage, detailQty);
+                          openCheckout();
+                        }}
+                      >
+                        Comprar agora
+                      </button>
+                    </div>
+                    <ul className="mt-5 space-y-1 text-sm text-[var(--dim)]">
+                      {detail.category === "watch" ? (
+                        <>
+                          <li><strong className="text-[var(--text)]">Caixa:</strong> {detail.screen}</li>
+                          <li><strong className="text-[var(--text)]">Modelo:</strong> {detail.chip}</li>
+                        </>
+                      ) : detail.category === "mac" ? (
+                        <>
+                          <li><strong className="text-[var(--text)]">{detail.id.startsWith("mac-mini") ? "Formato" : "Tela"}:</strong> {detail.screen}</li>
+                          <li><strong className="text-[var(--text)]">Chip:</strong> {detail.chip}</li>
+                          <li><strong className="text-[var(--text)]">Memória e armazenamento:</strong> {tier[0]}</li>
+                        </>
+                      ) : (
+                        <>
+                          <li><strong className="text-[var(--text)]">Tela:</strong> {detail.screen} Super Retina XDR</li>
+                          <li><strong className="text-[var(--text)]">Chip:</strong> {detail.chip}</li>
+                          <li><strong className="text-[var(--text)]">Armazenamento:</strong> {tier[0]}</li>
+                        </>
+                      )}
+                      <li><strong className="text-[var(--text)]">Cor:</strong> {color.name} (uma de {detail.colors.length} cores)</li>
+                      {detail.category === "iphone" && (
+                        <li><strong className="text-[var(--text)]">Garantia:</strong> Apple · aparelho lacrado · 7 dias para troca</li>
+                      )}
+                    </ul>
+                    <form
+                      className="mt-5"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const info = calcShipping(detailCep);
+                        setDetailShip(info);
+                        setDetailShipError(info ? "" : "Digite um CEP válido com 8 números.");
+                        if (info) applyCep(detailCep);
+                      }}
+                    >
+                      <label className="font-semibold" htmlFor="detail-cep">Calcular entrega</label>
+                      <span className="mt-1.5 flex max-w-sm gap-2">
+                        <input
+                          id="detail-cep"
+                          aria-label="CEP para calcular a entrega deste produto"
+                          inputMode="numeric"
+                          placeholder="Seu CEP"
+                          value={detailCep}
+                          onChange={(e) => setDetailCep(formatCep(e.target.value))}
+                          className={inputCls}
+                        />
+                        <button type="submit" className={btnSoft}>Calcular</button>
+                      </span>
+                    </form>
+                    {detailShipError && (
+                      <p className="mt-2 font-medium text-[var(--accent)]" role="alert">{detailShipError}</p>
+                    )}
+                    {detailShip && (
+                      <ul className="mt-3 max-w-sm divide-y divide-[var(--border)]">
+                        {detailShip.opts.map((o) => {
+                          const free = o.id === "pac" && unit * detailQty >= FREE_PAC_THRESHOLD;
+                          return (
+                            <li key={o.id} className="flex items-center justify-between gap-3 py-2.5">
+                              <span>
+                                <strong>{o.name}</strong>
+                                <span className="block text-sm text-[var(--dim)]">{o.days}</span>
+                              </span>
+                              <span className={`price-num font-bold ${free ? "text-[var(--ok)]" : ""}`}>
+                                {free ? "Grátis" : BRL(o.price)}
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                    <details className="mt-6 rounded-xl border border-[var(--border)] px-4 py-3">
+                      <summary className="cursor-pointer font-semibold">Ajustar preço da loja</summary>
+                      <p className="mt-2 text-sm text-[var(--dim)]">
+                        Preço atual:{" "}
+                        {priceOf(detail) > 0 ? BRL(priceOf(detail)) : "a definir"}
+                        {overrides.has(detail.id) ? " (ajustado)" : ""}. O novo valor
+                        vale para a vitrine e para o total cobrado no Mercado Pago.
+                        Para salvar, informe a chave de administrador da loja
+                        (a mesma da variável LOJA_ADMIN_KEY na Vercel).
+                      </p>
+                      <input
+                        type="password"
+                        aria-label="Chave de administrador da loja"
+                        placeholder="Chave de administrador da loja"
+                        autoComplete="off"
+                        defaultValue={load("av-admin-key", "")}
+                        onChange={(e) => {
+                          try {
+                            localStorage.setItem(
+                              "av-admin-key",
+                              JSON.stringify(e.target.value),
+                            );
+                          } catch { /* ignore */ }
+                        }}
+                        className={`${inputCls} mt-3 max-w-sm`}
+                      />
+                      <form
+                        className="mt-3 flex max-w-sm gap-2"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const value = Number(priceEdit.replace(/\./g, "").replace(",", "."));
+                          if (!Number.isFinite(value) || value <= 0) {
+                            setPriceMsg("Digite um preço válido, ex.: 4499,00.");
+                            return;
+                          }
+                          setPrice.mutate({
+                            productId: detail.id,
+                            priceCents: Math.round(value * 100),
+                          });
+                        }}
+                      >
+                        <input
+                          aria-label="Novo preço em reais"
+                          inputMode="decimal"
+                          placeholder="Ex.: 4499,00"
+                          value={priceEdit}
+                          onChange={(e) => setPriceEdit(e.target.value)}
+                          className={inputCls}
+                        />
+                        <button type="submit" className={btnSoft} disabled={setPrice.isPending}>
+                          Salvar
+                        </button>
+                      </form>
+                      {overrides.has(detail.id) && (
+                        <button
+                          type="button"
+                          className="mt-2 text-sm font-medium text-[var(--accent)]"
+                          onClick={() => setPrice.mutate({ productId: detail.id, priceCents: null })}
+                        >
+                          Voltar ao preço do catálogo
+                          {detail.price > 0 ? ` (${BRL(detail.price)})` : " (a definir)"}
+                        </button>
+                      )}
+                      {priceMsg && <p className="mt-2 text-sm font-medium">{priceMsg}</p>}
+                    </details>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+
+      {/* checkout */}
+      {checkoutOpen && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label="Finalizar pedido">
+          <button
+            type="button"
+            aria-label="Fechar checkout"
+            className="absolute inset-0 h-full w-full bg-black/50"
+            onClick={() => setCheckoutOpen(false)}
+          />
+          <div className="relative max-h-[94dvh] w-full max-w-xl overflow-y-auto rounded-t-3xl bg-[var(--surface)] p-5 pb-safe sm:rounded-3xl sm:p-7">
+            <button
+              type="button"
+              aria-label="Fechar"
+              onClick={() => setCheckoutOpen(false)}
+              className="absolute right-4 top-4 rounded-full p-2 hover:bg-[var(--surface2)]"
+            >
+              <XIcon />
+            </button>
+
+            {checkoutStep === "form" ? (
+              <>
+                <h2 className="pr-8 text-2xl font-extrabold tracking-tight">Finalizar pedido</h2>
+                <p className="mt-1 text-[var(--dim)]">
+                  {cartCount} item(ns) · Total de{" "}
+                  <strong className="price-num text-[var(--text)]">{BRL(total)}</strong>
+                  {shipInfo ? "" : " · frete calculado pelo CEP abaixo"}
+                </p>
+                <form className="mt-5 space-y-4" onSubmit={submitCheckout}>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <label className="block">
+                      <span className="mb-1.5 block font-semibold">Nome completo</span>
+                      <input
+                        aria-label="Nome completo"
+                        autoComplete="name"
+                        value={form.name}
+                        onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+                        className={inputCls}
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="mb-1.5 block font-semibold">E-mail</span>
+                      <input
+                        aria-label="E-mail"
+                        type="email"
+                        autoComplete="email"
+                        value={form.email}
+                        onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
+                        className={inputCls}
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="mb-1.5 block font-semibold">Telefone / WhatsApp</span>
+                      <input
+                        aria-label="Telefone ou WhatsApp"
+                        type="tel"
+                        autoComplete="tel"
+                        placeholder="(11) 99999-9999"
+                        value={form.phone}
+                        onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
+                        className={inputCls}
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="mb-1.5 block font-semibold">CEP</span>
+                      <input
+                        aria-label="CEP"
+                        inputMode="numeric"
+                        autoComplete="postal-code"
+                        placeholder="00000-000"
+                        value={form.cep}
+                        onChange={(e) => {
+                          const cep = formatCep(e.target.value);
+                          setForm((f) => ({ ...f, cep }));
+                          if (cep.replace(/\D/g, "").length === 8) applyCep(cep);
+                        }}
+                        className={inputCls}
+                      />
+                    </label>
+                  </div>
+                  <label className="block">
+                    <span className="mb-1.5 block font-semibold">Endereço completo</span>
+                    <input
+                        aria-label="Endereço completo"
+                      autoComplete="street-address"
+                      placeholder="Rua, número, bairro, complemento"
+                      value={form.address}
+                      onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))}
+                      className={inputCls}
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1.5 block font-semibold">Cidade / UF</span>
+                    <input
+                        aria-label="Cidade e UF"
+                      placeholder="Ex.: São Paulo / SP"
+                      value={form.city}
+                      onChange={(e) => setForm((f) => ({ ...f, city: e.target.value }))}
+                      className={inputCls}
+                    />
+                  </label>
+
+                  {shipInfo && shipInfo.cep === formatCep(form.cep) && (
+                    <fieldset>
+                      <legend className="font-semibold">Entrega</legend>
+                      <div className="mt-2 space-y-2">
+                        {shipInfo.opts.map((o) => {
+                          const free = o.id === "pac" && subtotal - discount >= FREE_PAC_THRESHOLD;
+                          return (
+                            <label
+                              key={o.id}
+                              className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--border)] px-4 py-3"
+                            >
+                              <span className="flex items-center gap-2.5">
+                                <input
+                                  type="radio"
+                                  name="ship-checkout"
+                                  aria-label={`Entrega ${o.name}, ${o.days}`}
+                                  value={o.id}
+                                  checked={(shipChoice?.id ?? "pac") === o.id}
+                                  onChange={() => setShipChoiceId(o.id)}
+                                  className="h-5 w-5 accent-[var(--accent)]"
+                                />
+                                <span>
+                                  <strong>{o.name}</strong>
+                                  <span className="block text-sm text-[var(--dim)]">{o.days} · {shipInfo.region}</span>
+                                </span>
+                              </span>
+                              <span className={`price-num font-bold ${free ? "text-[var(--ok)]" : ""}`}>
+                                {free ? "Grátis" : BRL(o.price)}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </fieldset>
+                  )}
+
+                  <dl className="space-y-1.5 rounded-xl bg-[var(--surface2)] px-4 py-3">
+                    <div className="flex justify-between"><dt>Subtotal</dt><dd className="price-num">{BRL(subtotal)}</dd></div>
+                    {discount > 0 && (
+                      <div className="flex justify-between text-[var(--ok)]">
+                        <dt>Cupom {COUPON_CODE}</dt><dd className="price-num">−{BRL(discount)}</dd>
+                      </div>
+                    )}
+                    <div className="flex justify-between">
+                      <dt>Frete</dt>
+                      <dd className="price-num">{shipInfo ? (shipCost ? BRL(shipCost) : "Grátis") : "A calcular"}</dd>
+                    </div>
+                    <div className="flex justify-between text-lg font-extrabold">
+                      <dt>Total</dt><dd className="price-num">{BRL(total)}</dd>
+                    </div>
+                  </dl>
+
+                  {checkoutError && (
+                    <p className="font-medium text-[var(--accent)]" role="alert">{checkoutError}</p>
+                  )}
+                  <button
+                    type="submit"
+                    className={`${btnPrimary} w-full`}
+                    disabled={createOrder.isPending || cart.length === 0}
+                  >
+                    {createOrder.isPending ? (
+                      <><SpinnerIcon /> Criando pedido…</>
+                    ) : (
+                      "Confirmar e gerar pagamento no Mercado Pago"
+                    )}
+                  </button>
+                  <p className="text-center text-xs leading-relaxed text-[var(--dim)]">
+                    Você paga no ambiente do Mercado Pago, com Pix, cartão em até
+                    12x ou boleto. Nenhum dado de cartão passa por esta loja.
+                  </p>
+                </form>
+              </>
+            ) : (
+              <div className="py-2 text-center">
+                <h2 className="text-2xl font-extrabold tracking-tight">
+                  Pedido {orderCode} criado
+                </h2>
+                {currentOrder && (
+                  <p className="price-num mt-2 text-lg">
+                    Total de <strong>{BRLCents(currentOrder.totalCents)}</strong>
+                  </p>
+                )}
+                {(!currentOrder || currentOrder.status === "aguardando_link") && (
+                  <>
+                    <p className="mt-6 inline-flex items-center gap-2 font-medium text-[var(--dim)]">
+                      <SpinnerIcon /> Gerando seu link de pagamento do Mercado Pago…
+                    </p>
+                    <p className="mx-auto mt-3 max-w-sm text-sm leading-relaxed text-[var(--dim)]">
+                      Isso leva alguns instantes. Você pode fechar esta janela: o
+                      link fica salvo em <strong>Meus pedidos</strong> assim que
+                      estiver pronto.
+                    </p>
+                  </>
+                )}
+                {currentOrder?.status === "link_pronto" && currentOrder.initPoint && (
+                  <>
+                    <p className="mx-auto mt-4 inline-flex items-center gap-2 font-semibold text-[var(--ok)]">
+                      <CheckIcon /> Link de pagamento pronto
+                    </p>
+                    <a
+                      href={currentOrder.initPoint}
+                      target="_blank"
+                      rel="noreferrer"
+                      className={`${btnPrimary} mt-5 w-full text-lg`}
+                    >
+                      Pagar no Mercado Pago
+                    </a>
+                    <p className="mx-auto mt-3 max-w-sm text-sm leading-relaxed text-[var(--dim)]">
+                      Pague com Pix, cartão em até 12x ou boleto. O link também
+                      fica em Meus pedidos, caso precise voltar depois.
+                    </p>
+                  </>
+                )}
+                {currentOrder?.status === "falhou" && (
+                  <>
+                    <p className="mx-auto mt-4 max-w-sm font-medium text-[var(--accent)]" role="alert">
+                      {currentOrder.error ??
+                        "Não foi possível gerar o link de pagamento."}
+                    </p>
+                    <button
+                      type="button"
+                      className={`${btnPrimary} mt-5 w-full`}
+                      disabled={retryCheckout.isPending}
+                      onClick={() => retryCheckout.mutate(currentOrder.code)}
+                    >
+                      {retryCheckout.isPending ? (
+                        <><SpinnerIcon /> Tentando de novo…</>
+                      ) : (
+                        "Gerar link novamente"
+                      )}
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  className={`${btnSoft} mt-4`}
+                  onClick={() => {
+                    setCheckoutOpen(false);
+                    document.getElementById("pedidos")?.scrollIntoView({ behavior: "smooth" });
+                  }}
+                >
+                  Ver em Meus pedidos
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {toast && (
+        <div
+          role="status"
+          className="av-toast fixed bottom-safe-offset-6 left-1/2 z-[60] -translate-x-1/2 rounded-full bg-[var(--text)] px-5 py-3 font-semibold text-[var(--bg)] shadow-xl"
+        >
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function OrderStatus({ order }: { order: Order }) {
+  if (order.status === "link_pronto") {
+    return (
+      <span className="rounded-full bg-[var(--ok)]/15 px-3 py-1 text-xs font-extrabold text-[var(--ok)]">
+        Aguardando pagamento
+      </span>
+    );
+  }
+  if (order.status === "falhou") {
+    return (
+      <span className="rounded-full bg-[var(--accent)]/15 px-3 py-1 text-xs font-extrabold text-[var(--accent)]">
+        Link não gerado
+      </span>
+    );
+  }
+  return (
+    <span className="rounded-full bg-[var(--accent2)]/15 px-3 py-1 text-xs font-extrabold text-[var(--accent2)]">
+      Gerando link…
+    </span>
+  );
+}
