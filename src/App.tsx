@@ -224,6 +224,27 @@ const WhatsAppIcon = () => (
 const WHATSAPP_LINK =
   "https://wa.me/551931951955?text=Ol%C3%A1!%20Vim%20pelo%20site%20AppleVerse%20e%20quero%20saber%20mais%20sobre%20um%20produto.";
 
+const InstagramIcon = () => (
+  <svg
+    width="30"
+    height="30"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+    focusable="false"
+  >
+    <rect x="2" y="2" width="20" height="20" rx="5" ry="5" />
+    <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+    <line x1="17.5" y1="6.5" x2="17.51" y2="6.5" />
+  </svg>
+);
+
+const INSTAGRAM_LINK = "https://www.instagram.com/apple__verse";
+
 const inputCls =
   "w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-base outline-none focus:border-[var(--accent)]";
 const btnPrimary =
@@ -1818,6 +1839,21 @@ export function App() {
           </div>
         </div>
       )}
+
+      {/* Floating Instagram button — sits directly above the WhatsApp
+          button in the bottom-right corner, with the same z-30 stacking,
+          so it never covers the WhatsApp button, the sacola button or
+          the "Finalizar compra" button. */}
+      <a
+        href={INSTAGRAM_LINK}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Ver a AppleVerse no Instagram"
+        title="Instagram da AppleVerse"
+        className="fixed bottom-safe-offset-22 right-4 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-[linear-gradient(45deg,#f09433_0%,#e6683c_25%,#dc2743_50%,#cc2366_75%,#bc1888_100%)] text-white shadow-[0_10px_28px_rgba(0,0,0,0.30)] transition hover:brightness-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#dc2743] sm:bottom-safe-offset-24 sm:right-6 sm:h-16 sm:w-16"
+      >
+        <InstagramIcon />
+      </a>
 
       {/* Floating WhatsApp button — z-30 keeps it above page content and
           footer but below the header (z-40) and the sacola / checkout
