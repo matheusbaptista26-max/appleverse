@@ -28,11 +28,11 @@ navegador do cliente nunca define o valor cobrado.
 
 Repositório da loja: **matheusbaptista26-max/appleverse**
 (https://github.com/matheusbaptista26-max/appleverse) — o código desta
-pasta já está na raiz dele. Falta só subir as 54 fotos dos produtos:
-no repositório, abra a pasta `src/assets/products`, clique em
-**Add file → Upload files** e envie os 54 arquivos `.jpg` dessa pasta.
-Sem elas, a publicação na Vercel não conclui. Não inclua nenhum arquivo
-`.env` com valores reais (o `.gitignore` já bloqueia).
+pasta já está na raiz dele, e as 54 fotos dos produtos também: elas
+ficam em `src/src/assets/products` (com o `src` duplicado mesmo — foi
+a pasta criada no envio manual) e o código já busca as fotos de lá.
+Não inclua nenhum arquivo `.env` com valores reais (o `.gitignore`
+já bloqueia).
 
 ### 2. Crie o projeto na Vercel
 
