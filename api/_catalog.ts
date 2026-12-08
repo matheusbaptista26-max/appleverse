@@ -215,17 +215,19 @@ export interface ShipInfo {
 }
 
 // first CEP digit -> [region, PAC price, PAC days, SEDEX price, SEDEX days]
+// Owner rule: every delivery estimate stays between 5 and 7 business days —
+// PAC is the slowest (5–7), SEDEX is faster (5–6), Expresso is 5.
 const REGIONS: Record<string, [string, number, string, number, string]> = {
-  "0": ["Grande São Paulo", 19.9, "1–2 dias úteis", 34.9, "1 dia útil"],
-  "1": ["Interior de São Paulo", 24.9, "2–3 dias úteis", 42.9, "1–2 dias úteis"],
-  "2": ["Rio de Janeiro e Espírito Santo", 29.9, "3–5 dias úteis", 52.9, "2–3 dias úteis"],
-  "3": ["Minas Gerais", 29.9, "3–5 dias úteis", 52.9, "2–3 dias úteis"],
-  "4": ["Bahia e Sergipe", 39.9, "5–8 dias úteis", 74.9, "3–5 dias úteis"],
-  "5": ["Pernambuco, Alagoas, Paraíba e Rio Grande do Norte", 44.9, "6–9 dias úteis", 84.9, "3–6 dias úteis"],
-  "6": ["Ceará, Piauí, Maranhão, Pará, Amapá, Amazonas, Roraima e Acre", 54.9, "8–14 dias úteis", 109.9, "5–9 dias úteis"],
-  "7": ["Distrito Federal, Goiás, Tocantins, Mato Grosso, Mato Grosso do Sul e Rondônia", 39.9, "5–8 dias úteis", 74.9, "3–5 dias úteis"],
-  "8": ["Paraná e Santa Catarina", 29.9, "3–5 dias úteis", 52.9, "2–3 dias úteis"],
-  "9": ["Rio Grande do Sul", 34.9, "4–6 dias úteis", 62.9, "2–4 dias úteis"],
+  "0": ["Grande São Paulo", 19.9, "5–7 dias úteis", 34.9, "5–6 dias úteis"],
+  "1": ["Interior de São Paulo", 24.9, "5–7 dias úteis", 42.9, "5–6 dias úteis"],
+  "2": ["Rio de Janeiro e Espírito Santo", 29.9, "5–7 dias úteis", 52.9, "5–6 dias úteis"],
+  "3": ["Minas Gerais", 29.9, "5–7 dias úteis", 52.9, "5–6 dias úteis"],
+  "4": ["Bahia e Sergipe", 39.9, "5–7 dias úteis", 74.9, "5–6 dias úteis"],
+  "5": ["Pernambuco, Alagoas, Paraíba e Rio Grande do Norte", 44.9, "5–7 dias úteis", 84.9, "5–6 dias úteis"],
+  "6": ["Ceará, Piauí, Maranhão, Pará, Amapá, Amazonas, Roraima e Acre", 54.9, "5–7 dias úteis", 109.9, "5–6 dias úteis"],
+  "7": ["Distrito Federal, Goiás, Tocantins, Mato Grosso, Mato Grosso do Sul e Rondônia", 39.9, "5–7 dias úteis", 74.9, "5–6 dias úteis"],
+  "8": ["Paraná e Santa Catarina", 29.9, "5–7 dias úteis", 52.9, "5–6 dias úteis"],
+  "9": ["Rio Grande do Sul", 34.9, "5–7 dias úteis", 62.9, "5–6 dias úteis"],
 };
 
 export function calcShipping(cepRaw: string): ShipInfo | null {
@@ -241,8 +243,8 @@ export function calcShipping(cepRaw: string): ShipInfo | null {
   if (first === "0") {
     opts.push({
       id: "expresso",
-      name: "Expresso (mesmo dia, pedidos até 14h)",
-      days: "Hoje",
+      name: "Expresso (prioritário)",
+      days: "5 dias úteis",
       price: 49.9,
     });
   }
