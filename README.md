@@ -24,12 +24,15 @@ navegador do cliente nunca define o valor cobrado.
 
 ## Passo a passo do deploy
 
-### 1. Suba esta pasta para um repositório Git
+### 1. Código no GitHub
 
 Repositório da loja: **matheusbaptista26-max/appleverse**
-(https://github.com/matheusbaptista26-max/appleverse) — o conteúdo desta
-pasta vai na raiz dele. Não inclua nenhum arquivo `.env` com valores
-reais (o `.gitignore` já bloqueia).
+(https://github.com/matheusbaptista26-max/appleverse) — o código desta
+pasta já está na raiz dele. Falta só subir as 54 fotos dos produtos:
+no repositório, abra a pasta `src/assets/products`, clique em
+**Add file → Upload files** e envie os 54 arquivos `.jpg` dessa pasta.
+Sem elas, a publicação na Vercel não conclui. Não inclua nenhum arquivo
+`.env` com valores reais (o `.gitignore` já bloqueia).
 
 ### 2. Crie o projeto na Vercel
 
