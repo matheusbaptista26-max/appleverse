@@ -10,7 +10,7 @@ import {
   type Order,
   type Req,
   type Res,
-} from "../_lib";
+} from "../_lib.js";
 
 export default async function handler(req: Req, res: Res): Promise<void> {
   if (req.method !== "POST") {

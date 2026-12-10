@@ -1,6 +1,6 @@
 // GET /api/store — the owner's price overrides that replace catalog prices.
 
-import { ensureSchema, fail, getSql, type Req, type Res } from "../_lib";
+import { ensureSchema, fail, getSql, type Req, type Res } from "../_lib.js";
 
 export default async function handler(req: Req, res: Res): Promise<void> {
   if (req.method !== "GET") {

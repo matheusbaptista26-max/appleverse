@@ -4,7 +4,7 @@
 // environment variable (set in the Vercel dashboard) — it never ships in code.
 
 import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
-import { COUPON_CODE, COUPON_RATE, calcShipping, estimatedDeliveryDate, productById, shippingCharge } from "./_catalog";
+import { COUPON_CODE, COUPON_RATE, calcShipping, estimatedDeliveryDate, productById, shippingCharge } from "./_catalog.js";
 
 export interface OrderItem {
   productId: string;

@@ -4,8 +4,8 @@
 // price editing stays disabled (the catalog price rules).
 
 import { timingSafeEqual } from "node:crypto";
-import { productById } from "../_catalog";
-import { ensureSchema, fail, getSql, parseBody, str, type Req, type Res } from "../_lib";
+import { productById } from "../_catalog.js";
+import { ensureSchema, fail, getSql, parseBody, str, type Req, type Res } from "../_lib.js";
 
 function keyMatches(given: string, expected: string): boolean {
   const a = Buffer.from(given);
