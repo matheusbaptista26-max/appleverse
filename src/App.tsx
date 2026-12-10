@@ -120,6 +120,112 @@ function trackAdsConversion(order: { code: string; totalCents: number }) {
   }
 }
 
+/* Google Customer Reviews (Avaliações do Consumidor) — merchant_id
+   5929027925, fornecido pelo dono da loja a partir do Merchant Center.
+   O opt-in só roda na página de confirmação do pedido, com os dados
+   reais daquele pedido vindos do servidor: order_id = código do
+   pedido, email = e-mail do cliente, delivery_country = "BR" e
+   estimated_delivery_date em YYYY-MM-DD calculada do prazo gravado
+   no pedido. O catálogo não tem GTIN, então o campo opcional
+   "products" é omitido — nenhum GTIN é inventado. */
+const GOOGLE_MERCHANT_ID = 5929027925;
+const firedGoogleReviews = new Set<string>();
+
+interface GoogleReviewsOrder {
+  code: string;
+  customerEmail: string;
+  deliveryCountry: string;
+  estimatedDeliveryDate: string;
+}
+
+function triggerGoogleReviewsOptIn(order: GoogleReviewsOrder) {
+  if (firedGoogleReviews.has(order.code)) return;
+  firedGoogleReviews.add(order.code);
+  try {
+    const w = window as unknown as {
+      renderOptIn?: () => void;
+      gapi?: {
+        load: (name: string, cb: () => void) => void;
+        surveyoptin: { render: (cfg: Record<string, unknown>) => void };
+      };
+    };
+    w.renderOptIn = function () {
+      w.gapi?.load("surveyoptin", function () {
+        w.gapi?.surveyoptin.render({
+          merchant_id: GOOGLE_MERCHANT_ID,
+          order_id: order.code,
+          email: order.customerEmail,
+          delivery_country: order.deliveryCountry,
+          estimated_delivery_date: order.estimatedDeliveryDate,
+        });
+      });
+    };
+    if (w.gapi) {
+      w.renderOptIn();
+      return;
+    }
+    if (
+      !document.querySelector(
+        'script[src^="https://apis.google.com/js/platform.js"]',
+      )
+    ) {
+      const s = document.createElement("script");
+      s.src = "https://apis.google.com/js/platform.js?onload=renderOptIn";
+      s.async = true;
+      s.defer = true;
+      document.head.appendChild(s);
+    }
+    /* If the script tag already exists but platform.js has not loaded
+       yet, it calls window.renderOptIn (set above) when it arrives. */
+  } catch {
+    /* reviews must never break the confirmation page */
+  }
+}
+
+/* ---------- order confirmation page route ----------
+   The confirmation page lives on this same domain and is reached as
+   /pedido/<code> (the Mercado Pago back_url on appleverse.com.br),
+   ?pedido=<code>, or #/pedido/<code> (in-app navigation). An optional
+   token comes from ?token= / #/pedido/<code>?token=; when absent, the
+   access token saved in this browser at checkout is used. */
+function parseConfirmationRoute(): { code: string; token?: string } | null {
+  try {
+    const url = new URL(window.location.href);
+    const fromPath = url.pathname.match(/\/pedido\/([A-Za-z0-9-]+)/)?.[1];
+    const fromQuery = url.searchParams.get("pedido") ?? undefined;
+    let fromHash: string | undefined;
+    let hashToken: string | undefined;
+    const hash = url.hash.replace(/^#\/?/, "");
+    const [hashPath, hashQuery] = hash.split("?");
+    if (hashPath?.startsWith("pedido/")) {
+      fromHash = hashPath.slice("pedido/".length).split("/")[0];
+    }
+    if (hashQuery) {
+      hashToken = new URLSearchParams(hashQuery).get("token") ?? undefined;
+    }
+    const code = fromPath ?? fromQuery ?? fromHash;
+    if (!code) return null;
+    return {
+      code,
+      token: url.searchParams.get("token") ?? hashToken ?? undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** "2026-12-18" → "sexta-feira, 18 de dezembro de 2026" (pt-BR). */
+function formatDeliveryDate(iso: string): string {
+  const d = new Date(`${iso}T12:00:00`);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString("pt-BR", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+}
+
 function load<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
@@ -318,6 +424,100 @@ export function App() {
       );
     } catch { /* ignore */ }
   }, [orderCredentials]);
+  const [confirmationRoute, setConfirmationRoute] = useState(() =>
+    parseConfirmationRoute(),
+  );
+  useEffect(() => {
+    const onNav = () => setConfirmationRoute(parseConfirmationRoute());
+    window.addEventListener("hashchange", onNav);
+    window.addEventListener("popstate", onNav);
+    return () => {
+      window.removeEventListener("hashchange", onNav);
+      window.removeEventListener("popstate", onNav);
+    };
+  }, []);
+  const goToConfirmation = (code: string) => {
+    setOrderCode(code);
+    if (parseConfirmationRoute()?.code === code) {
+      setConfirmationRoute({ code });
+    } else {
+      window.location.hash = `/pedido/${code}`;
+    }
+    window.scrollTo({ top: 0 });
+  };
+  const leaveConfirmation = () => {
+    window.history.pushState(
+      null,
+      "",
+      window.location.pathname + window.location.search,
+    );
+    setConfirmationRoute(null);
+  };
+  const [confirmationOrder, setConfirmationOrder] = useState<Order | null>(
+    null,
+  );
+  const [confirmationLoading, setConfirmationLoading] = useState(false);
+  const [confirmationRetryPending, setConfirmationRetryPending] =
+    useState(false);
+  useEffect(() => {
+    if (!confirmationRoute) {
+      setConfirmationOrder(null);
+      return;
+    }
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const token =
+      confirmationRoute.token ??
+      orderCredentials.find((c) => c.code === confirmationRoute.code)?.token;
+    const tick = async () => {
+      try {
+        const data = await api.getOrder({
+          code: confirmationRoute.code,
+          token,
+        });
+        if (!alive) return;
+        setConfirmationOrder(data.order);
+        setConfirmationLoading(false);
+        if (data.order?.status === "aguardando_link") {
+          timer = setTimeout(() => void tick(), 3000);
+        }
+      } catch {
+        if (!alive) return;
+        setConfirmationLoading(false);
+      }
+    };
+    setConfirmationLoading(true);
+    void tick();
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [confirmationRoute, orderCredentials]);
+  useEffect(() => {
+    if (confirmationOrder) triggerGoogleReviewsOptIn(confirmationOrder);
+  }, [confirmationOrder]);
+  const retryConfirmation = (code: string) => {
+    void (async () => {
+      setConfirmationRetryPending(true);
+      try {
+        const data = await api.retryCheckout({
+          code,
+          token:
+            confirmationRoute?.token ??
+            orderCredentials.find((c) => c.code === code)?.token,
+        });
+        setConfirmationOrder(data.order);
+        void refreshOrders(orderCredentials);
+      } catch (e) {
+        showToast(
+          e instanceof Error ? e.message : "Não foi possível tentar de novo.",
+        );
+      } finally {
+        setConfirmationRetryPending(false);
+      }
+    })();
+  };
   const [storeOverrides, setStoreOverrides] = useState<
     { productId: string; priceCents: number }[]
   >([]);
@@ -475,7 +675,9 @@ export function App() {
           setOrderCredentials(creds);
           setOrderCode(data.order.code);
           setCurrentOrder(data.order);
-          setCheckoutStep("paying");
+          setConfirmationOrder(data.order);
+          setCheckoutOpen(false);
+          goToConfirmation(data.order.code);
           setCart([]);
           setCoupon(null);
           setCouponInput("");
@@ -665,6 +867,295 @@ export function App() {
   };
 
   const heroProduct = productById("iphone-18-pro-256");
+
+  /* ---------- order confirmation page (Google Customer Reviews) ----------
+     Dedicated page on this same domain, shown after checkout and when
+     arriving from the Mercado Pago back_url (/pedido/<code>). Loading
+     this page with a real order fires the Google Customer Reviews
+     opt-in (triggerGoogleReviewsOptIn) with that order's data. */
+  if (confirmationRoute) {
+    const order = confirmationOrder;
+    return (
+      <div className="min-h-dvh bg-[var(--bg)] text-[var(--text)]">
+        <div className="bg-[var(--accent)] px-4 py-2 text-center text-sm font-semibold text-white">
+          Confirmação do pedido · AppleVerse
+        </div>
+        <header className="border-b border-[var(--border)] bg-[var(--surface)]">
+          <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-3">
+            <button
+              type="button"
+              onClick={leaveConfirmation}
+              className="text-2xl font-extrabold tracking-tight"
+              aria-label="Voltar para a loja AppleVerse"
+            >
+              Apple<span className="text-[var(--accent)]">Verse</span>
+            </button>
+            <button
+              type="button"
+              onClick={leaveConfirmation}
+              className={btnSoft}
+            >
+              Voltar à loja
+            </button>
+          </div>
+        </header>
+
+        <main className="mx-auto max-w-3xl px-4 py-10">
+          {confirmationLoading ? (
+            <p className="inline-flex items-center gap-2 font-medium text-[var(--dim)]">
+              <SpinnerIcon /> Carregando a confirmação do pedido…
+            </p>
+          ) : !order ? (
+            <div className="text-center">
+              <h1 className="text-3xl font-extrabold tracking-tight">
+                Pedido não encontrado
+              </h1>
+              <p className="mx-auto mt-3 max-w-md leading-relaxed text-[var(--dim)]">
+                Não encontramos o pedido{" "}
+                <strong className="text-[var(--text)]">
+                  {confirmationRoute.code}
+                </strong>{" "}
+                neste navegador. A confirmação fica disponível para quem fez a
+                compra neste aparelho. Confira o código ou volte à loja para
+                ver seus pedidos.
+              </p>
+              <button
+                type="button"
+                className={`${btnPrimary} mt-6`}
+                onClick={leaveConfirmation}
+              >
+                Voltar à loja
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="text-center">
+                <span className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-[var(--ok)]/15 text-[var(--ok)]">
+                  <CheckIcon />
+                </span>
+                <h1 className="mt-4 text-3xl font-extrabold tracking-tight sm:text-4xl">
+                  Pedido confirmado!
+                </h1>
+                <p className="mx-auto mt-3 max-w-lg leading-relaxed text-[var(--dim)]">
+                  Obrigado, {order.customerName.split(" ")[0]}! Seu pedido{" "}
+                  <strong className="text-[var(--text)]">{order.code}</strong>{" "}
+                  foi registrado em{" "}
+                  {new Date(order.createdAt).toLocaleString("pt-BR")}. Guarde
+                  esta página: ela é a confirmação oficial do seu pedido na
+                  AppleVerse — o pagamento é concluído no Mercado Pago, na
+                  seção abaixo.
+                </p>
+                <div className="mt-4 flex justify-center">
+                  <OrderStatus order={order} />
+                </div>
+              </div>
+
+              {/* payment */}
+              <section
+                aria-label="Pagamento"
+                className="mt-8 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6"
+              >
+                <h2 className="text-xl font-extrabold tracking-tight">
+                  Pagamento
+                </h2>
+                {order.status === "aguardando_link" && (
+                  <>
+                    <p className="mt-3 inline-flex items-center gap-2 font-medium text-[var(--dim)]">
+                      <SpinnerIcon /> Gerando seu link de pagamento do
+                      Mercado Pago…
+                    </p>
+                    <p className="mt-2 text-sm leading-relaxed text-[var(--dim)]">
+                      Isso leva alguns instantes e esta página atualiza
+                      sozinha. O link também fica salvo em Meus pedidos.
+                    </p>
+                  </>
+                )}
+                {order.status === "link_pronto" && order.initPoint && (
+                  <>
+                    <p className="mt-2 leading-relaxed text-[var(--dim)]">
+                      Seu link está pronto. Pague com Pix, cartão em até 12x
+                      ou boleto, no ambiente seguro do Mercado Pago.
+                    </p>
+                    <a
+                      href={order.initPoint}
+                      target="_blank"
+                      rel="noreferrer"
+                      className={`${btnPrimary} mt-4 w-full text-lg`}
+                    >
+                      Pagar {BRLCents(order.totalCents)} no Mercado Pago
+                    </a>
+                  </>
+                )}
+                {order.status === "falhou" && (
+                  <>
+                    <p className="mt-2 font-medium text-[var(--accent)]" role="alert">
+                      {order.error ??
+                        "Não foi possível gerar o link de pagamento."}
+                    </p>
+                    <button
+                      type="button"
+                      className={`${btnPrimary} mt-4 w-full`}
+                      disabled={confirmationRetryPending}
+                      onClick={() => retryConfirmation(order.code)}
+                    >
+                      {confirmationRetryPending ? (
+                        <>
+                          <SpinnerIcon /> Tentando de novo…
+                        </>
+                      ) : (
+                        "Gerar link novamente"
+                      )}
+                    </button>
+                  </>
+                )}
+              </section>
+
+              {/* order summary */}
+              <section
+                aria-label="Resumo do pedido"
+                className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6"
+              >
+                <h2 className="text-xl font-extrabold tracking-tight">
+                  Resumo do pedido {order.code}
+                </h2>
+                <ul className="mt-4 divide-y divide-[var(--border)]">
+                  {order.items.map((i) => {
+                    const p = productById(i.productId);
+                    return (
+                      <li
+                        key={`${i.productId}-${i.color}-${i.storage}`}
+                        className="flex items-center gap-3 py-3"
+                      >
+                        {p && (
+                          <ProductPhoto
+                            product={p}
+                            colorName={i.color}
+                            className="h-16 w-14 shrink-0 rounded-lg bg-white object-contain p-1"
+                          />
+                        )}
+                        <span className="flex-1">
+                          <strong>
+                            {i.qty}x {i.name}
+                          </strong>
+                          <span className="block text-sm text-[var(--dim)]">
+                            {i.color} · {i.storage}
+                          </span>
+                        </span>
+                        <b className="price-num">
+                          {BRLCents(i.unitCents * i.qty)}
+                        </b>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <dl className="mt-4 space-y-1.5 border-t border-[var(--border)] pt-4">
+                  <div className="flex justify-between">
+                    <dt>Subtotal</dt>
+                    <dd className="price-num">{BRLCents(order.subtotalCents)}</dd>
+                  </div>
+                  {order.discountCents > 0 && (
+                    <div className="flex justify-between text-[var(--ok)]">
+                      <dt>Cupom {COUPON_CODE}</dt>
+                      <dd className="price-num">
+                        −{BRLCents(order.discountCents)}
+                      </dd>
+                    </div>
+                  )}
+                  <div className="flex justify-between">
+                    <dt>Frete</dt>
+                    <dd className="price-num">
+                      {order.shippingCents
+                        ? BRLCents(order.shippingCents)
+                        : "Grátis"}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between text-lg font-extrabold">
+                    <dt>Total</dt>
+                    <dd className="price-num">{BRLCents(order.totalCents)}</dd>
+                  </div>
+                </dl>
+                <dl className="mt-5 space-y-2 border-t border-[var(--border)] pt-4 text-sm leading-relaxed">
+                  <div>
+                    <dt className="font-semibold">Entrega</dt>
+                    <dd className="text-[var(--dim)]">
+                      {order.shippingLabel} · {order.city} · CEP {order.cep}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="font-semibold">Entrega estimada</dt>
+                    <dd className="text-[var(--dim)]">
+                      até {formatDeliveryDate(order.estimatedDeliveryDate)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="font-semibold">Confirmação enviada para</dt>
+                    <dd className="text-[var(--dim)]">{order.customerEmail}</dd>
+                  </div>
+                </dl>
+              </section>
+
+              {/* Google Customer Reviews note */}
+              <section
+                aria-label="Avaliações do Consumidor do Google"
+                className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6"
+              >
+                <h2 className="text-xl font-extrabold tracking-tight">
+                  Avalie sua compra
+                </h2>
+                <p className="mt-2 leading-relaxed text-[var(--dim)]">
+                  A AppleVerse participa das{" "}
+                  <strong className="text-[var(--text)]">
+                    Avaliações do Consumidor do Google
+                  </strong>
+                  . Se você aceitou participar no aviso do Google exibido
+                  nesta página, o Google envia uma pesquisa rápida para{" "}
+                  <strong className="text-[var(--text)]">
+                    {order.customerEmail}
+                  </strong>{" "}
+                  depois da entrega estimada (
+                  {formatDeliveryDate(order.estimatedDeliveryDate)}). Sua
+                  avaliação ajuda outros clientes e a loja.
+                </p>
+              </section>
+
+              <div className="mt-8 flex flex-wrap justify-center gap-3 pb-safe">
+                <button
+                  type="button"
+                  className={btnPrimary}
+                  onClick={leaveConfirmation}
+                >
+                  Continuar comprando
+                </button>
+                <button
+                  type="button"
+                  className={btnSoft}
+                  onClick={() => {
+                    leaveConfirmation();
+                    setTimeout(
+                      () =>
+                        document
+                          .getElementById("pedidos")
+                          ?.scrollIntoView({ behavior: "smooth" }),
+                      60,
+                    );
+                  }}
+                >
+                  Ver meus pedidos
+                </button>
+              </div>
+            </>
+          )}
+        </main>
+
+        <footer className="mx-auto max-w-3xl px-4 pb-10 text-sm text-[var(--dim)]">
+          <p>
+            Pagamentos processados pelo Mercado Pago. Loja independente;
+            iPhone é marca da Apple Inc.
+          </p>
+        </footer>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-dvh bg-[var(--bg)] text-[var(--text)]">
@@ -1130,6 +1621,13 @@ export function App() {
                     </button>
                   </div>
                 )}
+                <button
+                  type="button"
+                  className={`${btnSoft} mt-3 w-full`}
+                  onClick={() => goToConfirmation(o.code)}
+                >
+                  Ver confirmação do pedido
+                </button>
               </li>
             ))}
           </ul>
@@ -1866,6 +2364,18 @@ export function App() {
                       )}
                     </button>
                   </>
+                )}
+                {orderCode && (
+                  <button
+                    type="button"
+                    className={`${btnSoft} mt-4 w-full`}
+                    onClick={() => {
+                      setCheckoutOpen(false);
+                      goToConfirmation(orderCode);
+                    }}
+                  >
+                    Ver página de confirmação do pedido
+                  </button>
                 )}
                 <button
                   type="button"
