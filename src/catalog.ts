@@ -259,3 +259,46 @@ export function shippingCharge(
   if (option.id === "pac" && discountedSubtotal >= FREE_PAC_THRESHOLD) return 0;
   return option.price;
 }
+
+/* ---------- Google Customer Reviews: estimated delivery date ---------- */
+
+/**
+ * Largest business-day count in a shipping option label such as
+ * "5–7 dias úteis" (→ 7) or "5 dias úteis" (→ 5). Falls back to 7, the
+ * store's maximum promised prazo, when no count can be read.
+ */
+export function maxBusinessDays(daysLabel: string): number {
+  const range = daysLabel.match(/(\d+)\s*[–—-]\s*(\d+)/);
+  if (range?.[2]) return Number(range[2]);
+  const single = daysLabel.match(/(\d+)/);
+  if (single?.[1]) return Number(single[1]);
+  return 7;
+}
+
+/** Adds business days (Mon–Fri) to a date; returns a new Date. */
+export function addBusinessDays(from: Date, days: number): Date {
+  const d = new Date(from.getTime());
+  let added = 0;
+  while (added < days) {
+    d.setDate(d.getDate() + 1);
+    const dow = d.getDay();
+    if (dow !== 0 && dow !== 6) added += 1;
+  }
+  return d;
+}
+
+/**
+ * Estimated delivery date in YYYY-MM-DD (the format Google Customer
+ * Reviews requires), derived from the order date plus the slowest
+ * prazo in the stored shipping label (e.g. "PAC · 5–7 dias úteis · …").
+ */
+export function estimatedDeliveryDate(
+  createdAt: Date,
+  shippingLabel: string,
+): string {
+  const d = addBusinessDays(createdAt, maxBusinessDays(shippingLabel));
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}

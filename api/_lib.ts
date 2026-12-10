@@ -4,7 +4,7 @@
 // environment variable (set in the Vercel dashboard) — it never ships in code.
 
 import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
-import { COUPON_CODE, COUPON_RATE, calcShipping, productById, shippingCharge } from "./_catalog";
+import { COUPON_CODE, COUPON_RATE, calcShipping, estimatedDeliveryDate, productById, shippingCharge } from "./_catalog";
 
 export interface OrderItem {
   productId: string;
@@ -48,6 +48,9 @@ export interface Order {
   totalCents: number;
   shippingLabel: string;
   customerName: string;
+  customerEmail: string;
+  deliveryCountry: string;
+  estimatedDeliveryDate: string;
   city: string;
   cep: string;
   status: OrderStatus;
@@ -128,6 +131,12 @@ export function toOrder(row: OrderRow): Order {
     totalCents: row.total_cents,
     shippingLabel: row.shipping_label,
     customerName: row.customer_name,
+    customerEmail: row.customer_email,
+    deliveryCountry: "BR",
+    estimatedDeliveryDate: estimatedDeliveryDate(
+      new Date(row.created_at),
+      row.shipping_label,
+    ),
     city: row.city,
     cep: row.cep,
     status: row.status,
@@ -287,9 +296,9 @@ export async function createPreference(order: {
       payer: { email: order.customerEmail },
       external_reference: order.code,
       back_urls: {
-        success: `${siteUrl}/?pedido=${order.code}`,
-        pending: `${siteUrl}/?pedido=${order.code}`,
-        failure: `${siteUrl}/?pedido=${order.code}`,
+        success: `${siteUrl}/pedido/${order.code}`,
+        pending: `${siteUrl}/pedido/${order.code}`,
+        failure: `${siteUrl}/pedido/${order.code}`,
       },
       auto_return: "approved",
       statement_descriptor: "APPLEVERSE",

@@ -19,6 +19,9 @@ export interface Order {
   totalCents: number;
   shippingLabel: string;
   customerName: string;
+  customerEmail: string;
+  deliveryCountry: string;
+  estimatedDeliveryDate: string;
   city: string;
   cep: string;
   status: "aguardando_link" | "link_pronto" | "falhou";
