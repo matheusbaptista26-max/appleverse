@@ -78,6 +78,48 @@ const BRL = (v: number) =>
   v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const BRLCents = (c: number) => BRL(c / 100);
 
+/* Google Ads "Compra" conversion (conta 342-045-5344). The global tag
+   AW-18626422189 is loaded in index.html; this event fires ONLY when an
+   order is created at checkout — the closest point to a purchase, since
+   the payment itself happens on Mercado Pago. Value is the order total
+   (products + shipping − coupon discount) and transaction_id is the
+   order code, so Google can dedupe. */
+const ADS_CONVERSION_SEND_TO = "AW-18626422189/nYPfCI-djckdEK3L4rFF";
+const firedConversions = new Set<string>();
+
+function trackAdsConversion(order: { code: string; totalCents: number }) {
+  if (firedConversions.has(order.code)) return;
+  firedConversions.add(order.code);
+  try {
+    const w = window as unknown as {
+      dataLayer?: unknown[];
+      gtag?: (...args: unknown[]) => void;
+    };
+    if (typeof w.gtag === "function") {
+      w.gtag("event", "conversion", {
+        send_to: ADS_CONVERSION_SEND_TO,
+        value: order.totalCents / 100,
+        currency: "BRL",
+        transaction_id: order.code,
+      });
+    } else {
+      w.dataLayer = w.dataLayer ?? [];
+      w.dataLayer.push([
+        "event",
+        "conversion",
+        {
+          send_to: ADS_CONVERSION_SEND_TO,
+          value: order.totalCents / 100,
+          currency: "BRL",
+          transaction_id: order.code,
+        },
+      ]);
+    }
+  } catch {
+    /* analytics must never break checkout */
+  }
+}
+
 function load<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
@@ -425,6 +467,7 @@ export function App() {
         setCreatingOrder(true);
         try {
           const data = await api.createOrder(args);
+          trackAdsConversion(data.order);
           const creds = [
             { code: data.order.code, token: data.accessToken },
             ...orderCredentials.filter((c) => c.code !== data.order.code),
