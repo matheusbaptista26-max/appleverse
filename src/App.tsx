@@ -405,6 +405,450 @@ function formatCep(v: string): string {
   return d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d;
 }
 
+
+/* ---------- identidade da empresa e páginas institucionais ----------
+   Dados oficiais do MEI (aberto em 11/12/2026). A AppleVerse é o nome
+   da loja online; quem vende é a empresa abaixo. Estes textos aparecem
+   no rodapé de todas as páginas e nas seções institucionais ligadas a
+   partir dele. */
+const COMPANY = {
+  legalName: "70.579.862 MATHEUS BAPTISTA FERREIRA",
+  cnpj: "70.579.862/0001-04",
+  address:
+    "Rua Manuel Dias da Silva, 388 – Vila Industrial, Campinas/SP – CEP 13035-220",
+  email: "contato@appleverse.com.br",
+  whatsappDisplay: "(19) 3195-1955",
+};
+
+const LEGAL_LINKS: Array<[string, string]> = [
+  ["quem-somos", "Quem somos"],
+  ["trocas-e-devolucoes", "Trocas e devoluções"],
+  ["termos-de-uso", "Termos de uso"],
+  ["politica-de-privacidade", "Política de privacidade"],
+];
+
+function StoreFooter({
+  wide = false,
+  onSection,
+}: {
+  wide?: boolean;
+  onSection?: (id: string) => void;
+}) {
+  const linkCls =
+    "inline-block py-1 font-medium text-[var(--text)] underline-offset-4 hover:underline";
+  return (
+    <footer
+      className={`mx-auto px-4 pb-28 pt-10 text-sm leading-relaxed text-[var(--dim)] ${
+        wide ? "max-w-6xl" : "max-w-3xl"
+      }`}
+    >
+      <div className="border-t border-[var(--border)] pt-8">
+        <p className="text-base font-extrabold text-[var(--text)]">
+          Apple<span className="text-[var(--accent)]">Verse</span>
+        </p>
+        <div className="mt-4 grid gap-6 sm:grid-cols-3">
+          <div>
+            <h3 className="font-bold text-[var(--text)]">Empresa</h3>
+            <p className="mt-2">
+              {COMPANY.legalName}
+              <br />
+              CNPJ {COMPANY.cnpj}
+              <br />
+              {COMPANY.address}
+            </p>
+            <p className="mt-2">
+              Loja exclusivamente online (e-commerce), com entregas para todo
+              o Brasil. Não há loja física nem retirada no local.
+            </p>
+          </div>
+          <div>
+            <h3 className="font-bold text-[var(--text)]">Institucional</h3>
+            <ul className="mt-1">
+              {LEGAL_LINKS.map(([id, label]) => (
+                <li key={id}>
+                  {onSection ? (
+                    <button
+                      type="button"
+                      className={linkCls}
+                      onClick={() => onSection(id)}
+                    >
+                      {label}
+                    </button>
+                  ) : (
+                    <a className={linkCls} href={`#${id}`}>
+                      {label}
+                    </a>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div>
+            <h3 className="font-bold text-[var(--text)]">Contato</h3>
+            <p className="mt-2">
+              E-mail:{" "}
+              <a
+                className="font-medium text-[var(--text)] underline-offset-4 hover:underline"
+                href={`mailto:${COMPANY.email}`}
+              >
+                {COMPANY.email}
+              </a>
+              <br />
+              WhatsApp:{" "}
+              <a
+                className="font-medium text-[var(--text)] underline-offset-4 hover:underline"
+                href={WHATSAPP_LINK}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {COMPANY.whatsappDisplay}
+              </a>
+              <br />
+              Instagram:{" "}
+              <a
+                className="font-medium text-[var(--text)] underline-offset-4 hover:underline"
+                href={INSTAGRAM_LINK}
+                target="_blank"
+                rel="noreferrer"
+              >
+                @apple__verse
+              </a>
+            </p>
+          </div>
+        </div>
+        <p className="mt-6">
+          <strong className="text-[var(--text)]">
+            A AppleVerse é uma loja independente.
+          </strong>{" "}
+          Não temos vínculo, afiliação, patrocínio ou autorização da Apple
+          Inc. e não somos uma loja oficial Apple. iPhone, Apple Watch e Mac
+          são marcas registradas da Apple Inc., citadas aqui apenas para
+          identificar os produtos vendidos.
+        </p>
+        <p className="mt-2">
+          Pagamentos processados pelo Mercado Pago (Pix, cartão de crédito
+          ou boleto). © {new Date().getFullYear()} {COMPANY.legalName} ·
+          CNPJ {COMPANY.cnpj}.
+        </p>
+      </div>
+    </footer>
+  );
+}
+
+function LegalSection({
+  id,
+  title,
+  children,
+}: {
+  id: string;
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section id={id} className="mx-auto max-w-6xl scroll-mt-44 px-4 pt-10 sm:scroll-mt-28">
+      <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-5 leading-relaxed text-[var(--dim)] sm:p-7">
+        <h2 className="text-2xl font-extrabold tracking-tight text-[var(--text)]">
+          {title}
+        </h2>
+        <div className="mt-3 max-w-3xl space-y-3">{children}</div>
+      </div>
+    </section>
+  );
+}
+
+const legalH3 = "pt-2 text-base font-bold text-[var(--text)]";
+const legalUl = "list-disc space-y-1 pl-5";
+
+function LegalSections() {
+  return (
+    <>
+      <LegalSection id="quem-somos" title="Quem somos">
+        <p>
+          A <strong className="text-[var(--text)]">AppleVerse</strong> é uma
+          loja online brasileira de produtos Apple — iPhone, Apple Watch e
+          Mac — operada por{" "}
+          <strong className="text-[var(--text)]">{COMPANY.legalName}</strong>,
+          microempreendedor individual (MEI) inscrito no CNPJ{" "}
+          <strong className="text-[var(--text)]">{COMPANY.cnpj}</strong>, com
+          endereço cadastral em {COMPANY.address}.
+        </p>
+        <p>
+          Atuamos exclusivamente por e-commerce, com vendas e entregas para
+          todo o Brasil. Não temos loja física e não fazemos retirada no
+          local: todo o atendimento é feito pelos canais abaixo e os pedidos
+          são enviados pelos Correios ou transportadora, conforme a opção de
+          entrega escolhida no fechamento da compra.
+        </p>
+        <ul className={legalUl}>
+          <li>
+            E-mail:{" "}
+            <a
+              className="font-medium text-[var(--text)] underline-offset-4 hover:underline"
+              href={`mailto:${COMPANY.email}`}
+            >
+              {COMPANY.email}
+            </a>
+          </li>
+          <li>
+            WhatsApp:{" "}
+            <a
+              className="font-medium text-[var(--text)] underline-offset-4 hover:underline"
+              href={WHATSAPP_LINK}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {COMPANY.whatsappDisplay}
+            </a>
+          </li>
+          <li>
+            Instagram:{" "}
+            <a
+              className="font-medium text-[var(--text)] underline-offset-4 hover:underline"
+              href={INSTAGRAM_LINK}
+              target="_blank"
+              rel="noreferrer"
+            >
+              @apple__verse
+            </a>
+          </li>
+        </ul>
+        <p>
+          Os produtos vendidos são novos, lacrados e acompanhados de nota
+          fiscal. O pagamento é processado pelo Mercado Pago (Pix, cartão de
+          crédito em até 12x ou boleto), sem que os dados do seu cartão
+          passem por esta loja.
+        </p>
+        <p>
+          <strong className="text-[var(--text)]">
+            Somos uma loja independente:
+          </strong>{" "}
+          não temos vínculo, afiliação, patrocínio ou autorização da Apple
+          Inc. e não somos uma loja oficial Apple. iPhone, Apple Watch e Mac
+          são marcas registradas da Apple Inc.
+        </p>
+      </LegalSection>
+
+      <LegalSection
+        id="trocas-e-devolucoes"
+        title="Política de troca e devolução"
+      >
+        <h3 className={legalH3}>Arrependimento — 7 dias corridos (CDC)</h3>
+        <p>
+          Conforme o artigo 49 do Código de Defesa do Consumidor, você pode
+          desistir da compra em até{" "}
+          <strong className="text-[var(--text)]">
+            7 dias corridos contados do recebimento do produto
+          </strong>
+          , sem precisar justificar. Nesse caso, devolvemos o valor total
+          pago, incluindo o frete da compra, e o custo da postagem de retorno
+          é por nossa conta — enviamos as instruções de envio ao confirmar a
+          solicitação.
+        </p>
+        <p>Para o arrependimento, o produto precisa voltar:</p>
+        <ul className={legalUl}>
+          <li>sem sinais de uso, na embalagem original e com o lacre intacto;</li>
+          <li>com todos os acessórios e itens que acompanharam a compra;</li>
+          <li>acompanhado da nota fiscal.</li>
+        </ul>
+        <p>
+          Produto aberto, ativado ou com sinais de uso não se enquadra na
+          devolução por arrependimento, sem prejuízo dos seus direitos em
+          caso de defeito (abaixo).
+        </p>
+        <h3 className={legalH3}>Produto com defeito</h3>
+        <p>
+          Se o produto chegar com defeito de fabricação ou apresentar
+          problema de funcionamento, fale com a gente pelos canais abaixo
+          informando o código do pedido e descrevendo o defeito. Você conta
+          com a garantia legal prevista no Código de Defesa do Consumidor e
+          com a garantia do fabricante Apple informada na página do produto.
+          Confirmado o defeito, fazemos a troca por outro produto igual
+          (mesmo modelo e cor, conforme disponibilidade) ou a devolução do
+          valor pago, e o custo do retorno é por nossa conta. Danos por mau
+          uso, queda, contato com líquido ou reparo por terceiros não são
+          cobertos pela garantia.
+        </p>
+        <h3 className={legalH3}>Como solicitar</h3>
+        <p>
+          Envie a solicitação pelo e-mail{" "}
+          <a
+            className="font-medium text-[var(--text)] underline-offset-4 hover:underline"
+            href={`mailto:${COMPANY.email}`}
+          >
+            {COMPANY.email}
+          </a>{" "}
+          ou pelo WhatsApp{" "}
+          <a
+            className="font-medium text-[var(--text)] underline-offset-4 hover:underline"
+            href={WHATSAPP_LINK}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {COMPANY.whatsappDisplay}
+          </a>
+          , informando o código do pedido (formato AV-…), seu nome e o motivo
+          (arrependimento ou defeito). Respondemos com as instruções de
+          postagem; não envie o produto antes de receber essas instruções.
+        </p>
+        <h3 className={legalH3}>Prazos e estorno</h3>
+        <p>
+          Ao recebermos o produto devolvido, fazemos a conferência das
+          condições acima. Estando tudo certo, solicitamos o estorno pelo
+          Mercado Pago, no mesmo meio de pagamento usado na compra: no Pix, o
+          valor volta para a conta de origem; no cartão de crédito, o estorno
+          aparece na fatura conforme o prazo da operadora e do banco emissor;
+          no boleto, o reembolso é feito por transferência para a conta
+          indicada por você. O prazo de crédito depois da solicitação depende
+          do Mercado Pago e da instituição financeira, e avisamos você quando
+          o estorno for solicitado.
+        </p>
+      </LegalSection>
+
+      <LegalSection id="termos-de-uso" title="Termos de uso">
+        <p>
+          Estes termos regem o uso da loja online AppleVerse, operada por{" "}
+          {COMPANY.legalName}, CNPJ {COMPANY.cnpj}. Ao navegar e comprar
+          neste site, você concorda com as condições abaixo.
+        </p>
+        <h3 className={legalH3}>Produtos, preços e disponibilidade</h3>
+        <p>
+          Os preços exibidos são em reais (BRL) e valem para compras feitas
+          neste site. Preços, cores, configurações e disponibilidade podem
+          mudar sem aviso prévio; o preço válido é o confirmado no fechamento
+          do pedido. Se um produto ficar indisponível após o pagamento,
+          avisamos você e devolvemos o valor integral pelo Mercado Pago.
+          Cupons de desconto valem nas condições anunciadas na loja e não são
+          cumulativos, salvo indicação em contrário.
+        </p>
+        <h3 className={legalH3}>Pedidos e pagamento</h3>
+        <p>
+          Ao finalizar a compra, você recebe um código de pedido e um link de
+          pagamento do Mercado Pago. O pedido é confirmado após a aprovação
+          do pagamento pelo Mercado Pago, que processa Pix, cartão de crédito
+          e boleto. Não coletamos nem armazenamos os dados do seu cartão.
+          Confira os dados de entrega antes de confirmar: endereço incorreto
+          ou incompleto pode atrasar ou impedir a entrega.
+        </p>
+        <h3 className={legalH3}>Entrega</h3>
+        <p>
+          Entregamos para todo o Brasil pelos Correios ou transportadora,
+          nas opções (como PAC e SEDEX) e prazos estimados exibidos a partir
+          do seu CEP no fechamento da compra. Os prazos são estimativas
+          contadas da confirmação do pagamento e podem variar por fatores
+          dos Correios/transportadora e da região de destino. O frete, quando
+          cobrado, aparece discriminado antes da confirmação do pedido.
+        </p>
+        <h3 className={legalH3}>Trocas, devoluções e garantia</h3>
+        <p>
+          Valem as regras da nossa{" "}
+          <a
+            className="font-medium text-[var(--text)] underline-offset-4 hover:underline"
+            href="#trocas-e-devolucoes"
+          >
+            Política de troca e devolução
+          </a>
+          , incluindo o direito de arrependimento em 7 dias corridos do
+          recebimento (art. 49 do CDC) e a garantia legal e do fabricante em
+          caso de defeito.
+        </p>
+        <h3 className={legalH3}>Marcas e independência da loja</h3>
+        <p>
+          A AppleVerse é uma loja independente, sem vínculo, afiliação,
+          patrocínio ou autorização da Apple Inc. iPhone, Apple Watch, Mac e
+          demais marcas citadas pertencem aos seus respectivos titulares e
+          são usadas apenas para identificar os produtos vendidos.
+        </p>
+        <h3 className={legalH3}>Uso do site</h3>
+        <p>
+          Você se compromete a fornecer informações verdadeiras ao comprar e
+          a não usar o site para fins ilícitos ou que prejudiquem a loja ou
+          terceiros. Podemos atualizar estes termos; a versão válida é a
+          publicada nesta página no momento da compra.
+        </p>
+        <h3 className={legalH3}>Legislação aplicável</h3>
+        <p>
+          Estes termos são regidos pela legislação brasileira, incluindo o
+          Código de Defesa do Consumidor. Dúvidas ou solicitações podem ser
+          enviadas para {COMPANY.email} ou pelo WhatsApp{" "}
+          {COMPANY.whatsappDisplay}.
+        </p>
+      </LegalSection>
+
+      <LegalSection
+        id="politica-de-privacidade"
+        title="Política de privacidade"
+      >
+        <p>
+          Esta política explica como a AppleVerse — operada por{" "}
+          {COMPANY.legalName}, CNPJ {COMPANY.cnpj}, controladora dos dados —
+          trata os seus dados pessoais, conforme a Lei Geral de Proteção de
+          Dados (LGPD, Lei nº 13.709/2018).
+        </p>
+        <h3 className={legalH3}>Dados que coletamos</h3>
+        <ul className={legalUl}>
+          <li>
+            Dados do pedido: nome, e-mail, telefone/WhatsApp, endereço de
+            entrega, cidade e CEP, informados por você no fechamento da
+            compra.
+          </li>
+          <li>
+            Dados da compra: produtos, valores, código do pedido e status do
+            pagamento retornado pelo Mercado Pago. Não coletamos dados do seu
+            cartão de crédito — o pagamento acontece no ambiente do Mercado
+            Pago.
+          </li>
+          <li>
+            Dados de navegação: informações técnicas e de uso do site
+            coletadas por ferramentas de análise (como Google Analytics),
+            para entender visitas e melhorar a loja.
+          </li>
+        </ul>
+        <h3 className={legalH3}>Para que usamos</h3>
+        <p>
+          Usamos seus dados para processar e entregar o pedido, emitir nota
+          fiscal, comunicar o andamento da compra, atender solicitações de
+          troca, devolução e suporte, cumprir obrigações legais e fiscais e
+          melhorar a loja. Não vendemos seus dados pessoais.
+        </p>
+        <h3 className={legalH3}>Com quem compartilhamos</h3>
+        <p>
+          Compartilhamos apenas o necessário com quem viabiliza a compra: o
+          Mercado Pago (processamento do pagamento), os Correios ou a
+          transportadora (entrega) e os serviços de análise de navegação
+          citados acima. Cada um trata os dados conforme a própria política
+          de privacidade.
+        </p>
+        <h3 className={legalH3}>Armazenamento e segurança</h3>
+        <p>
+          Guardamos os dados do pedido pelo tempo necessário para cumprir a
+          compra e as obrigações legais e fiscais aplicáveis, com medidas
+          razoáveis de segurança para protegê-los contra acesso não
+          autorizado.
+        </p>
+        <h3 className={legalH3}>Seus direitos (LGPD)</h3>
+        <p>
+          Você pode solicitar a confirmação do tratamento, o acesso, a
+          correção, a anonimização, a portabilidade ou a exclusão dos seus
+          dados pessoais, bem como informações sobre compartilhamentos,
+          conforme o artigo 18 da LGPD. Para exercer esses direitos ou tirar
+          dúvidas sobre privacidade, fale com a gente pelo e-mail{" "}
+          <a
+            className="font-medium text-[var(--text)] underline-offset-4 hover:underline"
+            href={`mailto:${COMPANY.email}`}
+          >
+            {COMPANY.email}
+          </a>
+          .
+        </p>
+        <p>
+          Podemos atualizar esta política; a versão válida é a publicada
+          nesta página.
+        </p>
+      </LegalSection>
+    </>
+  );
+}
+
 /* ---------- app ---------- */
 
 interface OrderCredential {
@@ -1147,12 +1591,18 @@ export function App() {
           )}
         </main>
 
-        <footer className="mx-auto max-w-3xl px-4 pb-10 text-sm text-[var(--dim)]">
-          <p>
-            Pagamentos processados pelo Mercado Pago. Loja independente;
-            iPhone é marca da Apple Inc.
-          </p>
-        </footer>
+        <StoreFooter
+          onSection={(id) => {
+            leaveConfirmation();
+            setTimeout(
+              () =>
+                document
+                  .getElementById(id)
+                  ?.scrollIntoView({ behavior: "smooth" }),
+              60,
+            );
+          }}
+        />
       </div>
     );
   }
@@ -1260,7 +1710,7 @@ export function App() {
       <section className="mx-auto grid max-w-6xl grid-cols-1 gap-3 px-4 pt-6 sm:grid-cols-2 lg:grid-cols-4" aria-label="Vantagens da loja">
         {[
           { icon: <CardIcon />, title: "Pix, cartão ou boleto", text: "Pagamento processado pelo Mercado Pago, com a proteção da compra." },
-          { icon: <ShieldIcon />, title: "Lacrado, garantia Apple", text: "iPhones lacrados com garantia Apple, nota fiscal e 7 dias para troca." },
+          { icon: <ShieldIcon />, title: "Lacrado, garantia Apple", text: "Produtos lacrados, com nota fiscal, garantia do fabricante e 7 dias para desistir da compra." },
           { icon: <TruckIcon />, title: "Entrega para todo o Brasil", text: `PAC grátis em compras a partir de ${BRL(FREE_PAC_THRESHOLD)}.` },
           { icon: <RefreshIcon />, title: "Até 12x no cartão", text: "Parcele em até 12 vezes e acompanhe o pedido em Meus pedidos." },
         ].map((b) => (
@@ -1634,6 +2084,9 @@ export function App() {
         )}
       </section>
 
+      {/* institucional: quem somos, trocas, termos, privacidade */}
+      <LegalSections />
+
       {/* FAQ */}
       <section className="mx-auto max-w-6xl px-4 pt-10" aria-label="Perguntas frequentes">
         <h2 className="text-2xl font-extrabold tracking-tight">Perguntas frequentes</h2>
@@ -1641,7 +2094,7 @@ export function App() {
           {[
             ["Como funciona o pagamento?", "Ao finalizar o pedido, geramos um link de pagamento do Mercado Pago. Lá você paga com Pix, cartão de crédito em até 12x ou boleto, sem informar dados do cartão nesta loja."],
             ["Qual o prazo de entrega?", "Depende do seu CEP e da opção escolhida (PAC, SEDEX ou Expresso na Grande São Paulo). Use a calculadora de entrega acima para ver prazos e valores."],
-            ["O iPhone é novo? Tem garantia?", "Sim: novo, lacrado, com nota fiscal, 1 ano de garantia oficial e 7 dias para troca em caso de defeito."],
+            ["O iPhone é novo? Tem garantia?", "Sim: novo, lacrado, com nota fiscal e garantia do fabricante. Você tem 7 dias corridos do recebimento para desistir da compra (CDC) e cobertura em caso de defeito — veja a Política de troca e devolução no rodapé."],
             ["O cupom APPLEVERSE10 vale para tudo?", "Vale para todo o catálogo: 5% de desconto sobre o subtotal, aplicado automaticamente no total do pedido."],
           ].map(([q, a]) => (
             <details key={q} className="py-4">
@@ -1652,15 +2105,7 @@ export function App() {
         </div>
       </section>
 
-      <footer className="mx-auto max-w-6xl px-4 pb-10 pt-10 text-sm text-[var(--dim)]">
-        <p className="text-base font-extrabold text-[var(--text)]">
-          Apple<span className="text-[var(--accent)]">Verse</span>
-        </p>
-        <p className="mt-2">
-          Pagamentos processados pelo Mercado Pago. Loja independente; iPhone é
-          marca da Apple Inc.
-        </p>
-      </footer>
+      <StoreFooter wide />
 
       {/* cart drawer */}
       {cartOpen && (
