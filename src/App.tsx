@@ -353,6 +353,9 @@ const XIcon = () => (
 const CheckIcon = () => (
   <svg {...iconProps}><path d="M20 6 9 17l-5-5" /></svg>
 );
+const ChevronDownIcon = () => (
+  <svg {...iconProps}><path d="m6 9 6 6 6-6" /></svg>
+);
 const SpinnerIcon = () => (
   <svg {...iconProps} className="av-spinner"><path d="M21 12a9 9 0 1 1-6.2-8.56" /></svg>
 );
@@ -475,7 +478,11 @@ function StoreFooter({
                       {label}
                     </button>
                   ) : (
-                    <a className={linkCls} href={`#${id}`}>
+                    <a
+                      className={linkCls}
+                      href={`#${id}`}
+                      onClick={() => openLegalSection(id)}
+                    >
                       {label}
                     </a>
                   )}
@@ -535,6 +542,15 @@ function StoreFooter({
   );
 }
 
+/* As seções institucionais são expansíveis, igual às Perguntas
+   frequentes: o conteúdo só aparece quando a pessoa clica no título.
+   Quem chega por um link (rodapé, Termos ou URL com #seção) já encontra
+   a seção aberta. */
+function openLegalSection(id: string) {
+  const el = document.getElementById(id);
+  if (el instanceof HTMLDetailsElement) el.open = true;
+}
+
 function LegalSection({
   id,
   title,
@@ -545,14 +561,22 @@ function LegalSection({
   children: React.ReactNode;
 }) {
   return (
-    <section id={id} className="mx-auto max-w-6xl scroll-mt-44 px-4 pt-10 sm:scroll-mt-28">
-      <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-5 leading-relaxed text-[var(--dim)] sm:p-7">
-        <h2 className="text-2xl font-extrabold tracking-tight text-[var(--text)]">
+    <details id={id} className="group scroll-mt-44 py-5 sm:scroll-mt-28">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-4 [&::-webkit-details-marker]:hidden">
+        <h2 className="text-lg font-extrabold tracking-tight text-[var(--text)]">
           {title}
         </h2>
-        <div className="mt-3 max-w-3xl space-y-3">{children}</div>
+        <span
+          aria-hidden="true"
+          className="shrink-0 text-[var(--dim)] transition-transform group-open:rotate-180"
+        >
+          <ChevronDownIcon />
+        </span>
+      </summary>
+      <div className="mt-3 max-w-3xl space-y-3 leading-relaxed text-[var(--dim)]">
+        {children}
       </div>
-    </section>
+    </details>
   );
 }
 
@@ -560,9 +584,24 @@ const legalH3 = "pt-2 text-base font-bold text-[var(--text)]";
 const legalUl = "list-disc space-y-1 pl-5";
 
 function LegalSections() {
+  useEffect(() => {
+    const openFromHash = () => {
+      const id = window.location.hash.replace(/^#/, "");
+      if (LEGAL_LINKS.some(([legalId]) => legalId === id)) {
+        openLegalSection(id);
+      }
+    };
+    openFromHash();
+    window.addEventListener("hashchange", openFromHash);
+    return () => window.removeEventListener("hashchange", openFromHash);
+  }, []);
   return (
-    <>
-      <LegalSection id="quem-somos" title="Quem somos">
+    <section
+      className="mx-auto max-w-6xl px-4 pt-10"
+      aria-label="Institucional"
+    >
+      <div className="divide-y divide-[var(--border)] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-5">
+        <LegalSection id="quem-somos" title="Quem somos">
         <p>
           A <strong className="text-[var(--text)]">AppleVerse</strong> é uma
           loja online brasileira de produtos Apple — iPhone, Apple Watch e
@@ -744,6 +783,7 @@ function LegalSections() {
           <a
             className="font-medium text-[var(--text)] underline-offset-4 hover:underline"
             href="#trocas-e-devolucoes"
+            onClick={() => openLegalSection("trocas-e-devolucoes")}
           >
             Política de troca e devolução
           </a>
@@ -844,8 +884,9 @@ function LegalSections() {
           Podemos atualizar esta política; a versão válida é a publicada
           nesta página.
         </p>
-      </LegalSection>
-    </>
+        </LegalSection>
+      </div>
+    </section>
   );
 }
 
@@ -1594,13 +1635,12 @@ export function App() {
         <StoreFooter
           onSection={(id) => {
             leaveConfirmation();
-            setTimeout(
-              () =>
-                document
-                  .getElementById(id)
-                  ?.scrollIntoView({ behavior: "smooth" }),
-              60,
-            );
+            setTimeout(() => {
+              openLegalSection(id);
+              document
+                .getElementById(id)
+                ?.scrollIntoView({ behavior: "smooth" });
+            }, 60);
           }}
         />
       </div>
