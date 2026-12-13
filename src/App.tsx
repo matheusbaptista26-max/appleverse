@@ -461,7 +461,7 @@ function StoreFooter({
             </p>
             <p className="mt-2">
               Loja exclusivamente online (e-commerce), com entregas para todo
-              o Brasil. Não há loja física nem retirada no local.
+              o Brasil. Não há loja física.
             </p>
           </div>
           <div>
@@ -613,8 +613,8 @@ function LegalSections() {
         </p>
         <p>
           Atuamos exclusivamente por e-commerce, com vendas e entregas para
-          todo o Brasil. Não temos loja física e não fazemos retirada no
-          local: todo o atendimento é feito pelos canais abaixo e os pedidos
+          todo o Brasil. Não temos loja física: todo o atendimento é feito
+          pelos canais abaixo e os pedidos
           são enviados pelos Correios ou transportadora, conforme a opção de
           entrega escolhida no fechamento da compra.
         </p>
@@ -1992,11 +1992,23 @@ export function App() {
       </main>
 
       {/* delivery calculator */}
-      <section id="entrega" className="mx-auto max-w-6xl px-4 pt-10">
+      <section id="entrega" className="mx-auto max-w-6xl scroll-mt-44 px-4 pt-10 sm:scroll-mt-28">
         <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-7">
           <h2 className="text-2xl font-extrabold tracking-tight">Calcular entrega</h2>
           <p className="mt-1 text-[var(--dim)]">
             Informe seu CEP para ver prazos e valores de frete.
+          </p>
+          <p className="mt-2 text-[var(--dim)]">
+            Retirada em Campinas/SP mediante agendamento pelo WhatsApp{" "}
+            <a
+              className="font-medium text-[var(--text)] underline-offset-4 hover:underline"
+              href={WHATSAPP_LINK}
+              target="_blank"
+              rel="noreferrer"
+            >
+              (19) 3195-1955
+            </a>
+            , em horário comercial (8h às 18h).
           </p>
           <form
             className="mt-4 flex max-w-md gap-2"
@@ -2134,6 +2146,7 @@ export function App() {
           {[
             ["Como funciona o pagamento?", "Ao finalizar o pedido, geramos um link de pagamento do Mercado Pago. Lá você paga com Pix, cartão de crédito em até 12x ou boleto, sem informar dados do cartão nesta loja."],
             ["Qual o prazo de entrega?", "Depende do seu CEP e da opção escolhida (PAC, SEDEX ou Expresso na Grande São Paulo). Use a calculadora de entrega acima para ver prazos e valores."],
+            ["Vocês têm retirada?", "Retirada em Campinas/SP mediante agendamento pelo WhatsApp (19) 3195-1955, em horário comercial (8h às 18h)."],
             ["O iPhone é novo? Tem garantia?", "Sim: novo, lacrado, com nota fiscal e garantia do fabricante. Você tem 7 dias corridos do recebimento para desistir da compra (CDC) e cobertura em caso de defeito — veja a Política de troca e devolução no rodapé."],
             ["O cupom APPLEVERSE10 vale para tudo?", "Vale para todo o catálogo: 5% de desconto sobre o subtotal, aplicado automaticamente no total do pedido."],
           ].map(([q, a]) => (
