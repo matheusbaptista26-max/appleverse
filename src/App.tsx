@@ -737,9 +737,11 @@ function LegalSections() {
           valor volta para a conta de origem; no cartão de crédito, o estorno
           aparece na fatura conforme o prazo da operadora e do banco emissor;
           no boleto, o reembolso é feito por transferência para a conta
-          indicada por você. O prazo de crédito depois da solicitação depende
-          do Mercado Pago e da instituição financeira, e avisamos você quando
-          o estorno for solicitado.
+          indicada por você. O tempo de processamento do reembolso é de{" "}
+          <strong className="text-[var(--text)]">até 30 dias</strong>. O prazo
+          de crédito depois da solicitação depende do Mercado Pago e da
+          instituição financeira, e avisamos você quando o estorno for
+          solicitado.
         </p>
       </LegalSection>
 
