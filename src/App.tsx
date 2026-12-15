@@ -454,11 +454,11 @@ const InstagramIcon = () => (
 const INSTAGRAM_LINK = "https://www.instagram.com/apple__verse";
 
 const inputCls =
-  "w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-base outline-none focus:border-[var(--accent)]";
+  "w-full rounded-2xl border border-[#d2d2d7] bg-white px-4 py-3 text-base outline-none transition placeholder:text-[#86868b] focus:border-[var(--accent)] focus:ring-4 focus:ring-[var(--accent)]/10";
 const btnPrimary =
-  "inline-flex items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-6 py-3 font-bold text-[var(--on-accent)] transition hover:brightness-110 disabled:opacity-50";
+  "inline-flex items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-7 py-3 text-[15px] font-semibold text-[var(--on-accent)] shadow-[0_8px_20px_rgba(122,31,51,0.22)] transition hover:brightness-110 active:scale-[0.98] disabled:opacity-50";
 const btnSoft =
-  "inline-flex items-center justify-center gap-2 rounded-full bg-[var(--surface2)] px-5 py-2.5 font-semibold text-[var(--text)] transition hover:brightness-105 disabled:opacity-50";
+  "inline-flex items-center justify-center gap-2 rounded-full bg-[#f5f5f7] px-5 py-2.5 text-[15px] font-semibold text-[var(--accent)] transition hover:bg-[#ececf0] disabled:opacity-50";
 
 function formatCep(v: string): string {
   const d = v.replace(/\D/g, "").slice(0, 8);
@@ -498,12 +498,12 @@ function StoreFooter({
     "inline-block py-1 font-medium text-[var(--text)] underline-offset-4 hover:underline";
   return (
     <footer
-      className={`mx-auto px-4 pb-28 pt-10 text-sm leading-relaxed text-[var(--dim)] ${
+      className={`mx-auto px-4 pb-28 pt-16 text-sm leading-relaxed text-[var(--dim)] ${
         wide ? "max-w-6xl" : "max-w-3xl"
       }`}
     >
       <div className="border-t border-[var(--border)] pt-8">
-        <p className="text-base font-extrabold text-[var(--text)]">
+        <p className="text-base font-semibold text-[var(--text)]">
           Apple<span className="text-[var(--accent)]">Verse</span>
         </p>
         <div className="mt-4 grid gap-6 sm:grid-cols-3">
@@ -618,9 +618,9 @@ function LegalSection({
   children: React.ReactNode;
 }) {
   return (
-    <details id={id} className="group scroll-mt-44 py-5 sm:scroll-mt-28">
+    <details id={id} className="group scroll-mt-44 py-6 sm:scroll-mt-28">
       <summary className="flex cursor-pointer list-none items-center justify-between gap-4 [&::-webkit-details-marker]:hidden">
-        <h2 className="text-lg font-extrabold tracking-tight text-[var(--text)]">
+        <h2 className="text-lg font-semibold tracking-tight text-[var(--text)]">
           {title}
         </h2>
         <span
@@ -654,10 +654,10 @@ function LegalSections() {
   }, []);
   return (
     <section
-      className="mx-auto max-w-6xl px-4 pt-10"
+      className="mx-auto max-w-6xl px-4 pt-16 sm:px-6"
       aria-label="Institucional"
     >
-      <div className="divide-y divide-[var(--border)] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-5">
+      <div className="divide-y divide-[var(--border)] av-card px-6 sm:px-8">
         <LegalSection id="quem-somos" title="Quem somos">
         <p>
           A <strong className="text-[var(--text)]">AppleVerse</strong> é uma
@@ -1434,15 +1434,15 @@ export function App() {
     const order = confirmationOrder;
     return (
       <div className="min-h-dvh bg-[var(--bg)] text-[var(--text)]">
-        <div className="bg-[var(--accent)] px-4 py-2 text-center text-sm font-semibold text-white">
+        <div className="border-b border-black/5 bg-white px-4 py-2.5 text-center text-[13px] font-medium tracking-wide text-[var(--accent)]">
           Confirmação do pedido · AppleVerse
         </div>
-        <header className="border-b border-[var(--border)] bg-[var(--surface)]">
+        <header className="border-b border-black/5 bg-white/80 backdrop-blur-xl backdrop-saturate-150">
           <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-3">
             <button
               type="button"
               onClick={leaveConfirmation}
-              className="text-2xl font-extrabold tracking-tight"
+              className="text-[22px] font-semibold tracking-tight"
               aria-label="Voltar para a loja AppleVerse"
             >
               Apple<span className="text-[var(--accent)]">Verse</span>
@@ -1464,7 +1464,7 @@ export function App() {
             </p>
           ) : !order ? (
             <div className="text-center">
-              <h1 className="text-3xl font-extrabold tracking-tight">
+              <h1 className="text-4xl font-semibold tracking-tight">
                 Pedido não encontrado
               </h1>
               <p className="mx-auto mt-3 max-w-md leading-relaxed text-[var(--dim)]">
@@ -1490,7 +1490,7 @@ export function App() {
                 <span className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-[var(--ok)]/15 text-[var(--ok)]">
                   <CheckIcon />
                 </span>
-                <h1 className="mt-4 text-3xl font-extrabold tracking-tight sm:text-4xl">
+                <h1 className="mt-4 text-4xl font-semibold tracking-tight sm:text-5xl">
                   Pedido confirmado!
                 </h1>
                 <p className="mx-auto mt-3 max-w-lg leading-relaxed text-[var(--dim)]">
@@ -1510,9 +1510,9 @@ export function App() {
               {/* payment */}
               <section
                 aria-label="Pagamento"
-                className="mt-8 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6"
+                className="mt-8 av-card p-6 sm:p-8"
               >
-                <h2 className="text-xl font-extrabold tracking-tight">
+                <h2 className="text-[22px] font-semibold tracking-tight">
                   Pagamento
                 </h2>
                 {order.status === "aguardando_link" && (
@@ -1570,9 +1570,9 @@ export function App() {
               {/* order summary */}
               <section
                 aria-label="Resumo do pedido"
-                className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6"
+                className="mt-4 av-card p-6 sm:p-8"
               >
-                <h2 className="text-xl font-extrabold tracking-tight">
+                <h2 className="text-[22px] font-semibold tracking-tight">
                   Resumo do pedido {order.code}
                 </h2>
                 <ul className="mt-4 divide-y divide-[var(--border)]">
@@ -1587,7 +1587,7 @@ export function App() {
                           <ProductPhoto
                             product={p}
                             colorName={i.color}
-                            className="h-16 w-14 shrink-0 rounded-lg bg-white object-contain p-1"
+                            className="h-16 w-14 shrink-0 rounded-2xl bg-[#fbfbfd] object-contain p-1.5"
                           />
                         )}
                         <span className="flex-1">
@@ -1626,7 +1626,7 @@ export function App() {
                         : "Grátis"}
                     </dd>
                   </div>
-                  <div className="flex justify-between text-lg font-extrabold">
+                  <div className="flex justify-between text-lg font-semibold">
                     <dt>Total</dt>
                     <dd className="price-num">{BRLCents(order.totalCents)}</dd>
                   </div>
@@ -1654,9 +1654,9 @@ export function App() {
               {/* Google Customer Reviews note */}
               <section
                 aria-label="Avaliações do Consumidor do Google"
-                className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6"
+                className="mt-4 av-card p-6 sm:p-8"
               >
-                <h2 className="text-xl font-extrabold tracking-tight">
+                <h2 className="text-[22px] font-semibold tracking-tight">
                   Avalie sua compra
                 </h2>
                 <p className="mt-2 leading-relaxed text-[var(--dim)]">
@@ -1721,20 +1721,20 @@ export function App() {
 
   return (
     <div className="min-h-dvh bg-[var(--bg)] text-[var(--text)]">
-      <div className="bg-[var(--accent)] px-4 py-2 text-center text-sm font-semibold text-white">
-        Cupom {COUPON_CODE}: 5% OFF · PAC grátis a partir de {BRL(FREE_PAC_THRESHOLD)} ·
+      <div className="border-b border-black/5 bg-white px-4 py-2.5 text-center text-[13px] font-medium tracking-wide text-[var(--accent)]">
+        Cupom {COUPON_CODE}: <span className="font-semibold">5% OFF</span> · PAC grátis a partir de {BRL(FREE_PAC_THRESHOLD)} ·
         Pagamento pelo Mercado Pago
       </div>
 
-      <header className="sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--surface)]/90 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-          <a href="#inicio" className="text-2xl font-extrabold tracking-tight">
+      <header className="sticky top-0 z-40 border-b border-black/5 bg-white/80 backdrop-blur-xl backdrop-saturate-150">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 sm:px-6">
+          <a href="#inicio" className="text-[22px] font-semibold tracking-tight">
             Apple<span className="text-[var(--accent)]">Verse</span>
           </a>
-          <nav className="flex gap-1 text-sm font-medium" aria-label="Navegação da loja">
-            <a className="rounded-lg px-2.5 py-2 hover:bg-[var(--surface2)]" href="#catalogo">Catálogo</a>
-            <a className="rounded-lg px-2.5 py-2 hover:bg-[var(--surface2)]" href="#entrega">Entrega</a>
-            <a className="rounded-lg px-2.5 py-2 hover:bg-[var(--surface2)]" href="#pedidos">Meus pedidos</a>
+          <nav className="order-3 flex w-full gap-0.5 text-[13px] text-[var(--dim)] sm:order-none sm:w-auto" aria-label="Navegação da loja">
+            <a className="rounded-full px-2.5 py-2 transition hover:text-[var(--text)]" href="#catalogo">Catálogo</a>
+            <a className="rounded-full px-2.5 py-2 transition hover:text-[var(--text)]" href="#entrega">Entrega</a>
+            <a className="rounded-full px-2.5 py-2 transition hover:text-[var(--text)]" href="#pedidos">Meus pedidos</a>
           </nav>
           <div className="relative order-4 w-full sm:order-none sm:w-auto sm:flex-1">
             <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 opacity-50">
@@ -1745,7 +1745,7 @@ export function App() {
               placeholder="Buscar iPhone, Apple Watch, Mac, cor…"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              className="w-full rounded-full border border-[var(--border)] bg-[var(--surface2)] py-2.5 pl-10 pr-4 outline-none focus:border-[var(--accent)]"
+              className="w-full rounded-full border border-transparent bg-[#f5f5f7] py-2.5 pl-10 pr-4 text-[15px] outline-none transition placeholder:text-[#86868b] focus:border-[var(--accent)]/30 focus:bg-white"
             />
           </div>
           <button
@@ -1756,7 +1756,7 @@ export function App() {
               setFavOnly((v) => !v);
               document.getElementById("catalogo")?.scrollIntoView({ behavior: "smooth" });
             }}
-            className={`relative rounded-full border border-[var(--border)] p-2.5 ${favOnly ? "text-[var(--accent)]" : ""}`}
+            className={`relative rounded-full p-2.5 transition hover:bg-[#f5f5f7] ${favOnly ? "text-[var(--accent)]" : ""}`}
           >
             <HeartIcon filled={favOnly} />
           </button>
@@ -1764,11 +1764,11 @@ export function App() {
             type="button"
             aria-label={`Abrir sacola, ${cartCount} itens`}
             onClick={() => setCartOpen(true)}
-            className="relative inline-flex items-center gap-2 rounded-full border border-[var(--border)] px-4 py-2.5 font-semibold"
+            className="relative inline-flex items-center gap-2 rounded-full bg-[#f5f5f7] px-4 py-2.5 text-[15px] font-semibold transition hover:bg-[#ececf0]"
           >
             <BagIcon /> Sacola
             {cartCount > 0 && (
-              <span className="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-[var(--accent2)] px-1 text-xs font-extrabold text-white">
+              <span className="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-[var(--accent2)] px-1 text-xs font-semibold text-white">
                 {cartCount}
               </span>
             )}
@@ -1777,33 +1777,36 @@ export function App() {
       </header>
 
       {/* hero */}
-      <section id="inicio" className="overflow-hidden bg-[#141013] text-[#f7f2f3]">
-        <div className="mx-auto grid max-w-6xl items-center gap-6 px-4 py-10 sm:py-14 md:grid-cols-2">
+      <section
+        id="inicio"
+        className="overflow-hidden bg-gradient-to-b from-white via-[#fbfbfd] to-[#f5f5f7]"
+      >
+        <div className="mx-auto max-w-6xl px-4 pb-14 pt-14 text-center sm:px-6 sm:pb-20 sm:pt-20">
           <div>
-            <span className="inline-block rounded-full border border-[#6b4350] px-3.5 py-1 text-sm font-bold text-[#f0c9d2]">
+            <p className="text-base font-semibold text-[#c75b21]">
               iPhone 18 Pro · Bordô
-            </span>
-            <h1 className="mt-4 text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-5xl">
+            </p>
+            <h1 className="mx-auto mt-3 max-w-4xl text-[40px] font-semibold leading-[1.05] tracking-tight sm:text-6xl lg:text-7xl">
               iPhone 15 ao 18 Pro Max, Apple Watch e Mac.
             </h1>
-            <p className="mt-4 max-w-md text-lg leading-relaxed text-[#c9b8bc]">
+            <p className="mx-auto mt-5 max-w-2xl text-lg leading-relaxed text-[var(--dim)] sm:text-xl">
               iPhones, Apple Watches, MacBooks e Mac mini selecionados nas cores disponíveis, com
               entrega calculada pelo seu CEP e pagamento seguro pelo Mercado
               Pago — Pix, cartão em até 12x ou boleto.
             </p>
-            <div className="mt-6 flex flex-wrap gap-3">
+            <div className="mt-8 flex flex-col items-center justify-center gap-x-6 gap-y-2 sm:flex-row sm:gap-y-3">
               <a href="#catalogo" className={btnPrimary}>Ver o catálogo</a>
               <a
                 href="#entrega"
-                className="inline-flex items-center justify-center rounded-full border border-[#6b4350] px-6 py-3 font-bold text-[#f7f2f3]"
+                className="inline-flex items-center gap-1 px-2 py-3 text-[17px] font-medium text-[var(--accent)] hover:underline"
               >
-                Calcular entrega
+                Calcular entrega <span aria-hidden="true">›</span>
               </a>
             </div>
             {heroProduct && (
-              <p className="mt-6 text-[#c9b8bc]">
+              <p className="mt-6 text-[var(--dim)]">
                 iPhone 18 Pro 256 GB por{" "}
-                <strong className="price-num text-xl text-white">
+                <strong className="price-num text-xl font-semibold text-[var(--accent)]">
                   {BRL(priceOf(heroProduct))}
                 </strong>{" "}
                 ou 12x de {BRL(priceOf(heroProduct) / 12)}
@@ -1813,36 +1816,36 @@ export function App() {
           <img
             src={iphone18ProBordoImg}
             alt="Foto do iPhone 18 Pro na cor bordô, visto de trás e de lado"
-            className="mx-auto max-h-[440px] w-auto rounded-[2rem] bg-white object-contain p-4 shadow-[0_30px_50px_rgba(0,0,0,0.55)]"
+            className="mx-auto mt-12 w-full max-w-[26rem] rounded-[2.5rem] bg-white object-contain p-6 shadow-[0_24px_60px_rgba(0,0,0,0.08)] sm:max-w-md sm:p-10"
           />
         </div>
       </section>
 
       {/* benefits */}
-      <section className="mx-auto grid max-w-6xl grid-cols-1 gap-3 px-4 pt-6 sm:grid-cols-2 lg:grid-cols-4" aria-label="Vantagens da loja">
+      <section className="mx-auto grid max-w-6xl grid-cols-1 gap-4 px-4 pt-12 sm:grid-cols-2 sm:px-6 lg:grid-cols-4" aria-label="Vantagens da loja">
         {[
           { icon: <CardIcon />, title: "Pix, cartão ou boleto", text: "Pagamento processado pelo Mercado Pago, com a proteção da compra." },
           { icon: <ShieldIcon />, title: "Lacrado, garantia Apple", text: "Produtos lacrados, com nota fiscal, garantia do fabricante e 7 dias para desistir da compra." },
           { icon: <TruckIcon />, title: "Entrega para todo o Brasil", text: `PAC grátis em compras a partir de ${BRL(FREE_PAC_THRESHOLD)}.` },
           { icon: <RefreshIcon />, title: "Até 12x no cartão", text: "Parcele em até 12 vezes e acompanhe o pedido em Meus pedidos." },
         ].map((b) => (
-          <div key={b.title} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-4">
-            <span className="text-[var(--accent)]">{b.icon}</span>
-            <h3 className="mt-2 font-bold">{b.title}</h3>
+          <div key={b.title} className="av-card p-6">
+            <span className="grid h-11 w-11 place-items-center rounded-full bg-[#faf0f2] text-[var(--accent)]">{b.icon}</span>
+            <h3 className="mt-4 font-semibold">{b.title}</h3>
             <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{b.text}</p>
           </div>
         ))}
       </section>
 
       {/* catalog */}
-      <main id="catalogo" className="mx-auto max-w-6xl px-4 pt-10">
-        <h2 className="text-3xl font-extrabold tracking-tight">Catálogo</h2>
-        <p className="mt-1 text-[var(--dim)]">
+      <main id="catalogo" className="mx-auto max-w-6xl px-4 pt-16 sm:px-6">
+        <h2 className="text-4xl font-semibold tracking-tight sm:text-5xl">Catálogo</h2>
+        <p className="mt-2 text-lg text-[var(--dim)]">
           Do iPhone 15 ao iPhone 18 Pro Max, Apple Watch e Mac — escolha a
           cor abaixo de cada produto e veja a foto dela.
         </p>
 
-        <div className="mt-5 flex flex-wrap items-center gap-2">
+        <div className="mt-8 flex flex-wrap items-center gap-2">
           {(
             [
               ["all", "Todos"],
@@ -1856,10 +1859,10 @@ export function App() {
               type="button"
               aria-pressed={category === c}
               onClick={() => setCategory(c)}
-              className={`rounded-full border px-4 py-2 font-semibold ${
+              className={`rounded-full px-4 py-2 text-[15px] font-medium shadow-[0_1px_4px_rgba(0,0,0,0.05)] transition ${
                 category === c
-                  ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]"
-                  : "border-[var(--border)] bg-[var(--surface)]"
+                  ? "bg-[var(--accent)] text-[var(--on-accent)]"
+                  : "bg-white text-[var(--text)] hover:bg-[#fbfbfd]"
               }`}
             >
               {label}
@@ -1872,10 +1875,10 @@ export function App() {
               type="button"
               aria-pressed={gen === g}
               onClick={() => setGen(g)}
-              className={`rounded-full border px-4 py-2 font-semibold ${
+              className={`rounded-full px-4 py-2 text-[15px] font-medium shadow-[0_1px_4px_rgba(0,0,0,0.05)] transition ${
                 gen === g
-                  ? "border-[var(--text)] bg-[var(--text)] text-[var(--bg)]"
-                  : "border-[var(--border)] bg-[var(--surface)]"
+                  ? "bg-[#f7e8ec] text-[var(--accent)]"
+                  : "bg-white text-[var(--text)] hover:bg-[#fbfbfd]"
               }`}
             >
                 {g === "all" ? "Todas as gerações" : `iPhone ${g}`}
@@ -1886,7 +1889,7 @@ export function App() {
             aria-label="Filtrar por linha"
             value={line}
             onChange={(e) => setLine(e.target.value)}
-            className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 font-semibold"
+            className="rounded-full border-0 bg-white px-4 py-2 text-[15px] font-medium shadow-[0_1px_4px_rgba(0,0,0,0.05)]"
           >
             <option value="">Todas as linhas</option>
             <option value="pro">Pro</option>
@@ -1898,7 +1901,7 @@ export function App() {
             aria-label="Ordenar catálogo"
             value={sort}
             onChange={(e) => setSort(e.target.value)}
-            className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-2 font-semibold"
+            className="rounded-full border-0 bg-white px-4 py-2 text-[15px] font-medium shadow-[0_1px_4px_rgba(0,0,0,0.05)]"
           >
             <option value="relevancia">Relevância</option>
             <option value="novo">Mais novos</option>
@@ -1931,7 +1934,7 @@ export function App() {
             </button>
           </div>
         ) : (
-          <div className="mt-6 grid grid-cols-1 gap-4 pb-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="mt-8 grid grid-cols-1 gap-5 pb-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {visible.map((p) => {
               const ci = cardColor[p.id] ?? 0;
               const color = p.colors[ci] ?? p.colors[0];
@@ -1941,10 +1944,10 @@ export function App() {
               return (
                 <article
                   key={p.id}
-                  className="relative flex flex-col rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-5"
+                  className="relative flex flex-col av-card av-card-hover p-6"
                 >
                   {p.badge && (
-                    <span className="absolute left-4 top-4 rounded-full bg-[var(--accent2)] px-2.5 py-0.5 text-xs font-extrabold text-white">
+                    <span className="absolute left-4 top-4 rounded-full bg-[var(--accent2)] px-2.5 py-0.5 text-xs font-semibold text-white">
                       {p.badge}
                     </span>
                   )}
@@ -1970,10 +1973,10 @@ export function App() {
                     <ProductPhoto
                       product={p}
                       colorName={color.name}
-                      className="h-52 w-full rounded-2xl bg-white object-contain p-2"
+                      className="h-56 w-full rounded-3xl bg-[#fbfbfd] object-contain p-3"
                     />
                   </button>
-                  <h3 className="mt-3 text-lg font-bold">{p.name}</h3>
+                  <h3 className="mt-4 text-[17px] font-semibold tracking-tight">{p.name}</h3>
                   <p className="text-sm text-[var(--dim)]">
                     {p.category === "watch"
                       ? `Caixa de ${p.screen} · ${p.chip}`
@@ -1982,7 +1985,7 @@ export function App() {
                         : `Tela de ${p.screen} · Chip ${p.chip}`}
                   </p>
                   {p.category === "iphone" && (
-                    <p className="mt-1.5 inline-flex w-fit items-center gap-1.5 rounded-full bg-[var(--ok)]/12 px-2.5 py-1 text-xs font-extrabold text-[var(--ok)]">
+                    <p className="mt-1.5 inline-flex w-fit items-center gap-1.5 rounded-full bg-[var(--ok)]/12 px-2.5 py-1 text-xs font-semibold text-[var(--ok)]">
                       <ShieldIcon size={13} /> Lacrado · Garantia Apple
                     </p>
                   )}
@@ -1997,7 +2000,7 @@ export function App() {
                         onClick={() => setCardColor((prev) => ({ ...prev, [p.id]: i }))}
                         className={`h-8 w-8 rounded-full border ${
                           i === ci
-                            ? "ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-[var(--surface)]"
+                            ? "ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-white"
                             : "border-black/15"
                         }`}
                         style={{ background: c.hex }}
@@ -2018,7 +2021,7 @@ export function App() {
                     )}
                     {price > 0 ? (
                       <>
-                        <div className="price-num text-2xl font-extrabold tracking-tight">
+                        <div className="price-num text-[22px] font-semibold tracking-tight text-[var(--accent)]">
                           {BRL(price)}
                         </div>
                         <p className="price-num text-sm text-[var(--dim)]">
@@ -2027,7 +2030,7 @@ export function App() {
                       </>
                     ) : (
                       <>
-                        <div className="text-2xl font-extrabold tracking-tight">
+                        <div className="text-[22px] font-semibold tracking-tight">
                           Preço a definir
                         </div>
                         <p className="text-sm text-[var(--dim)]">
@@ -2064,9 +2067,9 @@ export function App() {
       </main>
 
       {/* delivery calculator */}
-      <section id="entrega" className="mx-auto max-w-6xl scroll-mt-44 px-4 pt-10 sm:scroll-mt-28">
-        <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-7">
-          <h2 className="text-2xl font-extrabold tracking-tight">Calcular entrega</h2>
+      <section id="entrega" className="mx-auto max-w-6xl scroll-mt-44 px-4 pt-16 sm:scroll-mt-28 sm:px-6">
+        <div className="av-card p-6 sm:p-10">
+          <h2 className="text-3xl font-semibold tracking-tight">Calcular entrega</h2>
           <p className="mt-1 text-[var(--dim)]">
             Informe seu CEP para ver prazos e valores de frete.
           </p>
@@ -2136,8 +2139,8 @@ export function App() {
       </section>
 
       {/* orders */}
-      <section id="pedidos" className="mx-auto max-w-6xl px-4 pt-10">
-        <h2 className="text-2xl font-extrabold tracking-tight">Meus pedidos</h2>
+      <section id="pedidos" className="mx-auto max-w-6xl px-4 pt-16 sm:px-6">
+        <h2 className="text-3xl font-semibold tracking-tight">Meus pedidos</h2>
         {ordersLoading ? (
           <p className="mt-3 text-[var(--dim)]">Carregando pedidos…</p>
         ) : orders.length === 0 ? (
@@ -2148,7 +2151,7 @@ export function App() {
         ) : (
           <ul className="mt-4 grid gap-3 sm:grid-cols-2">
             {orders.map((o) => (
-              <li key={o.code} className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-5">
+              <li key={o.code} className="av-card p-6">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <strong>Pedido {o.code}</strong>
                   <OrderStatus order={o} />
@@ -2159,7 +2162,7 @@ export function App() {
                 <p className="mt-1 text-sm text-[var(--dim)]">
                   {o.shippingLabel} · CEP {o.cep}
                 </p>
-                <p className="price-num mt-2 text-lg font-extrabold">
+                <p className="price-num mt-2 text-lg font-semibold">
                   {BRLCents(o.totalCents)}
                 </p>
                 <p className="text-xs text-[var(--dim)]">
@@ -2212,9 +2215,9 @@ export function App() {
       <LegalSections />
 
       {/* FAQ */}
-      <section className="mx-auto max-w-6xl px-4 pt-10" aria-label="Perguntas frequentes">
-        <h2 className="text-2xl font-extrabold tracking-tight">Perguntas frequentes</h2>
-        <div className="mt-4 divide-y divide-[var(--border)] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-5">
+      <section className="mx-auto max-w-6xl px-4 pt-16 sm:px-6" aria-label="Perguntas frequentes">
+        <h2 className="text-3xl font-semibold tracking-tight">Perguntas frequentes</h2>
+        <div className="mt-4 divide-y divide-[var(--border)] av-card px-6 sm:px-8">
           {[
             ["Como funciona o pagamento?", "Ao finalizar o pedido, geramos um link de pagamento do Mercado Pago. Lá você paga com Pix, cartão de crédito em até 12x ou boleto, sem informar dados do cartão nesta loja."],
             ["Qual o prazo de entrega?", "Depende do seu CEP e da opção escolhida (PAC, SEDEX ou Expresso na Grande São Paulo). Use a calculadora de entrega acima para ver prazos e valores."],
@@ -2222,8 +2225,8 @@ export function App() {
             ["O iPhone é novo? Tem garantia?", "Sim: novo, lacrado, com nota fiscal e garantia do fabricante. Você tem 7 dias corridos do recebimento para desistir da compra (CDC) e cobertura em caso de defeito — veja a Política de troca e devolução no rodapé."],
             ["O cupom APPLEVERSE10 vale para tudo?", "Vale para todo o catálogo: 5% de desconto sobre o subtotal, aplicado automaticamente no total do pedido."],
           ].map(([q, a]) => (
-            <details key={q} className="py-4">
-              <summary className="cursor-pointer font-bold">{q}</summary>
+            <details key={q} className="py-5">
+              <summary className="cursor-pointer font-semibold">{q}</summary>
               <p className="mt-2 leading-relaxed text-[var(--dim)]">{a}</p>
             </details>
           ))}
@@ -2238,12 +2241,12 @@ export function App() {
           <button
             type="button"
             aria-label="Fechar sacola"
-            className="absolute inset-0 h-full w-full bg-black/50"
+            className="absolute inset-0 h-full w-full bg-black/40 backdrop-blur-sm"
             onClick={() => setCartOpen(false)}
           />
-          <aside className="absolute right-0 top-0 flex h-full w-full max-w-md flex-col bg-[var(--surface)] shadow-2xl">
+          <aside className="absolute right-0 top-0 flex h-full w-full max-w-md flex-col bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-4">
-              <h3 className="text-xl font-extrabold">Sua sacola</h3>
+              <h3 className="text-xl font-semibold">Sua sacola</h3>
               <button type="button" aria-label="Fechar" onClick={() => setCartOpen(false)} className="rounded-full p-2 hover:bg-[var(--surface2)]">
                 <XIcon />
               </button>
@@ -2265,7 +2268,7 @@ export function App() {
                       if (!p) return null;
                       return (
                         <li key={`${item.productId}-${item.colorName}-${item.storage}`} className="flex gap-3 py-4">
-                          <ProductPhoto product={p} colorName={item.colorName} className="h-24 w-20 shrink-0 rounded-xl bg-white object-contain p-1" />
+                          <ProductPhoto product={p} colorName={item.colorName} className="h-24 w-20 shrink-0 rounded-2xl bg-[#fbfbfd] object-contain p-1.5" />
                           <div className="flex-1">
                             <h4 className="font-bold">{p.name}</h4>
                             <p className="text-sm text-[var(--dim)]">{item.colorName} · {item.storage}</p>
@@ -2407,7 +2410,7 @@ export function App() {
                     <dt>Frete</dt>
                     <dd className="price-num">{shipInfo ? (shipCost ? BRL(shipCost) : "Grátis") : "Calcule pelo CEP"}</dd>
                   </div>
-                  <div className="flex justify-between text-lg font-extrabold">
+                  <div className="flex justify-between text-lg font-semibold">
                     <dt>Total</dt><dd className="price-num">{BRL(total)}</dd>
                   </div>
                   <div className="flex justify-between text-sm text-[var(--dim)]">
@@ -2432,10 +2435,10 @@ export function App() {
           <button
             type="button"
             aria-label="Fechar detalhes"
-            className="absolute inset-0 h-full w-full bg-black/50"
+            className="absolute inset-0 h-full w-full bg-black/40 backdrop-blur-sm"
             onClick={() => setDetailId(null)}
           />
-          <div className="relative max-h-[94dvh] w-full max-w-3xl overflow-y-auto rounded-t-3xl bg-[var(--surface)] p-5 pb-safe sm:rounded-3xl sm:p-7">
+          <div className="relative max-h-[94dvh] w-full max-w-3xl overflow-y-auto rounded-t-[28px] bg-white p-6 pb-safe sm:rounded-[28px] sm:p-8">
             <button
               type="button"
               aria-label="Fechar"
@@ -2451,11 +2454,11 @@ export function App() {
               const unit = unitFor(detail, tier[0]);
               return (
                 <div className="grid gap-6 sm:grid-cols-[16rem_1fr]">
-                  <div className="grid place-items-center self-start rounded-[var(--radius)] bg-white px-4 py-6">
+                  <div className="grid place-items-center self-start rounded-[28px] bg-[#fbfbfd] px-4 py-6">
                     <ProductPhoto product={detail} colorName={color.name} className="max-h-72 w-full object-contain" />
                   </div>
                   <div>
-                    <h2 className="pr-8 text-2xl font-extrabold tracking-tight">{detail.name}</h2>
+                    <h2 className="pr-8 text-2xl font-semibold tracking-tight">{detail.name}</h2>
                     <p className="mt-1 text-[var(--dim)]">
                       {detail.category === "watch"
                         ? `Caixa de ${detail.screen} · ${detail.chip}`
@@ -2478,7 +2481,7 @@ export function App() {
                           }}
                           className={`h-10 w-10 rounded-full border ${
                             i === detailColor
-                              ? "ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-[var(--surface)]"
+                              ? "ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-white"
                               : "border-black/15"
                           }`}
                           style={{ background: c.hex }}
@@ -2495,10 +2498,10 @@ export function App() {
                           type="button"
                           aria-pressed={i === detailStorage}
                           onClick={() => setDetailStorage(i)}
-                          className={`rounded-full border px-4 py-2 font-semibold ${
+                          className={`rounded-full px-4 py-2 text-[15px] font-medium shadow-[0_1px_4px_rgba(0,0,0,0.05)] transition ${
                             i === detailStorage
-                              ? "border-[var(--text)] bg-[var(--text)] text-[var(--bg)]"
-                              : "border-[var(--border)]"
+                              ? "bg-[#f7e8ec] text-[var(--accent)]"
+                              : "bg-[#f5f5f7] text-[var(--text)]"
                           }`}
                         >
                           {label}
@@ -2520,14 +2523,14 @@ export function App() {
                       )}
                       {unit > 0 ? (
                         <>
-                          <div className="price-num text-3xl font-extrabold tracking-tight">{BRL(unit)}</div>
+                          <div className="price-num text-[28px] font-semibold tracking-tight text-[var(--accent)]">{BRL(unit)}</div>
                           <p className="price-num text-sm text-[var(--dim)]">
                             ou 12x de {BRL(unit / 12)} no cartão · Pix e boleto no Mercado Pago
                           </p>
                         </>
                       ) : (
                         <>
-                          <div className="text-3xl font-extrabold tracking-tight">Preço a definir</div>
+                          <div className="text-3xl font-semibold tracking-tight">Preço a definir</div>
                           <p className="text-sm text-[var(--dim)]">
                             O valor deste modelo ainda não foi informado.
                           </p>
@@ -2707,10 +2710,10 @@ export function App() {
           <button
             type="button"
             aria-label="Fechar checkout"
-            className="absolute inset-0 h-full w-full bg-black/50"
+            className="absolute inset-0 h-full w-full bg-black/40 backdrop-blur-sm"
             onClick={() => setCheckoutOpen(false)}
           />
-          <div className="relative max-h-[94dvh] w-full max-w-xl overflow-y-auto rounded-t-3xl bg-[var(--surface)] p-5 pb-safe sm:rounded-3xl sm:p-7">
+          <div className="relative max-h-[94dvh] w-full max-w-xl overflow-y-auto rounded-t-[28px] bg-white p-6 pb-safe sm:rounded-[28px] sm:p-8">
             <button
               type="button"
               aria-label="Fechar"
@@ -2722,7 +2725,7 @@ export function App() {
 
             {checkoutStep === "form" ? (
               <>
-                <h2 className="pr-8 text-2xl font-extrabold tracking-tight">Finalizar pedido</h2>
+                <h2 className="pr-8 text-2xl font-semibold tracking-tight">Finalizar pedido</h2>
                 <p className="mt-1 text-[var(--dim)]">
                   {cartCount} item(ns) · Total de{" "}
                   <strong className="price-num text-[var(--text)]">{BRL(total)}</strong>
@@ -2849,7 +2852,7 @@ export function App() {
                       <dt>Frete</dt>
                       <dd className="price-num">{shipInfo ? (shipCost ? BRL(shipCost) : "Grátis") : "A calcular"}</dd>
                     </div>
-                    <div className="flex justify-between text-lg font-extrabold">
+                    <div className="flex justify-between text-lg font-semibold">
                       <dt>Total</dt><dd className="price-num">{BRL(total)}</dd>
                     </div>
                   </dl>
@@ -2876,7 +2879,7 @@ export function App() {
               </>
             ) : (
               <div className="py-2 text-center">
-                <h2 className="text-2xl font-extrabold tracking-tight">
+                <h2 className="text-[22px] font-semibold tracking-tight">
                   Pedido {orderCode} criado
                 </h2>
                 {currentOrder && (
@@ -2973,7 +2976,7 @@ export function App() {
         rel="noopener noreferrer"
         aria-label="Ver a AppleVerse no Instagram"
         title="Instagram da AppleVerse"
-        className="fixed bottom-safe-offset-22 right-4 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-[linear-gradient(45deg,#f09433_0%,#e6683c_25%,#dc2743_50%,#cc2366_75%,#bc1888_100%)] text-white shadow-[0_10px_28px_rgba(0,0,0,0.30)] transition hover:brightness-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#dc2743] sm:bottom-safe-offset-24 sm:right-6 sm:h-16 sm:w-16"
+        className="fixed bottom-safe-offset-22 right-4 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-[linear-gradient(45deg,#f09433_0%,#e6683c_25%,#dc2743_50%,#cc2366_75%,#bc1888_100%)] text-white shadow-[0_10px_28px_rgba(0,0,0,0.18)] transition hover:brightness-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#dc2743] sm:bottom-safe-offset-24 sm:right-6 sm:h-16 sm:w-16"
       >
         <InstagramIcon />
       </a>
@@ -2988,7 +2991,7 @@ export function App() {
         rel="noopener noreferrer"
         aria-label="Falar com a AppleVerse no WhatsApp"
         title="Falar no WhatsApp"
-        className="fixed bottom-safe-offset-5 right-4 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-[#25D366] text-white shadow-[0_10px_28px_rgba(0,0,0,0.30)] transition hover:brightness-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#25D366] sm:right-6 sm:h-16 sm:w-16"
+        className="fixed bottom-safe-offset-5 right-4 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-[#25D366] text-white shadow-[0_10px_28px_rgba(0,0,0,0.18)] transition hover:brightness-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#25D366] sm:right-6 sm:h-16 sm:w-16"
       >
         <WhatsAppIcon />
       </a>
@@ -2996,7 +2999,7 @@ export function App() {
       {toast && (
         <div
           role="status"
-          className="av-toast fixed bottom-safe-offset-6 left-1/2 z-[60] -translate-x-1/2 rounded-full bg-[var(--text)] px-5 py-3 font-semibold text-[var(--bg)] shadow-xl"
+          className="av-toast fixed bottom-safe-offset-6 left-1/2 z-[60] -translate-x-1/2 rounded-full bg-[#1d1d1f]/90 px-5 py-3 font-medium text-white shadow-xl backdrop-blur"
         >
           {toast}
         </div>
@@ -3008,20 +3011,20 @@ export function App() {
 function OrderStatus({ order }: { order: Order }) {
   if (order.status === "link_pronto") {
     return (
-      <span className="rounded-full bg-[var(--ok)]/15 px-3 py-1 text-xs font-extrabold text-[var(--ok)]">
+      <span className="rounded-full bg-[var(--ok)]/15 px-3 py-1 text-xs font-semibold text-[var(--ok)]">
         Aguardando pagamento
       </span>
     );
   }
   if (order.status === "falhou") {
     return (
-      <span className="rounded-full bg-[var(--accent)]/15 px-3 py-1 text-xs font-extrabold text-[var(--accent)]">
+      <span className="rounded-full bg-[var(--accent)]/15 px-3 py-1 text-xs font-semibold text-[var(--accent)]">
         Link não gerado
       </span>
     );
   }
   return (
-    <span className="rounded-full bg-[var(--accent2)]/15 px-3 py-1 text-xs font-extrabold text-[var(--accent2)]">
+    <span className="rounded-full bg-[var(--accent2)]/15 px-3 py-1 text-xs font-semibold text-[#b6531f]">
       Gerando link…
     </span>
   );

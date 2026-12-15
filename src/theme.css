@@ -22,39 +22,28 @@
   --text-5xl--line-height: 52px;
 }
 
+/* AppleVerse: tema claro clean (estilo Apple Store) como padrão único —
+   fundo branco/cinza bem claro, cartões brancos com sombra suave,
+   vinho bordô e laranja como detalhes. Sem variante escura: a loja
+   fica clara mesmo com o aparelho em modo escuro. */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --bg: #f5f5f7;
   --surface: #ffffff;
-  --surface2: #ececf0;
+  --surface2: #f5f5f7;
   --text: #1d1d1f;
   --dim: #6e6e73;
-  --border: #d9d9de;
+  --border: #e3e3e8;
   --accent: #7a1f33;
   --on-accent: #ffffff;
   --accent2: #e87a3d;
   --ok: #0a7d42;
-  --radius: 20px;
+  --radius: 28px;
   --space-surface: var(--surface);
   --space-surface-alt: var(--surface2);
   --space-muted: var(--dim);
   --space-border: var(--border);
   --space-accent: var(--accent);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0c0c0e;
-    --surface: #1a1a1e;
-    --surface2: #26262c;
-    --text: #f5f5f7;
-    --dim: #a1a1a6;
-    --border: #33333a;
-    --accent: #c94f6d;
-    --on-accent: #ffffff;
-    --accent2: #f08a4b;
-    --ok: #3ecf7e;
-  }
 }
 
 body {
@@ -63,6 +52,29 @@ body {
     sans-serif;
   background: var(--bg);
   color: var(--text);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: #f3d9df;
+}
+
+/* Cartão branco com sombra suave (sem borda), como na Apple Store. */
+.av-card {
+  background: var(--surface);
+  border-radius: var(--radius);
+  box-shadow:
+    0 4px 24px rgba(0, 0, 0, 0.04),
+    0 1px 3px rgba(0, 0, 0, 0.03);
+}
+.av-card-hover {
+  transition: box-shadow 0.25s ease;
+}
+.av-card-hover:hover {
+  box-shadow:
+    0 12px 36px rgba(0, 0, 0, 0.08),
+    0 2px 6px rgba(0, 0, 0, 0.04);
 }
 
 @layer base {
@@ -104,7 +116,9 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .av-spinner,
-  .av-toast {
+  .av-toast,
+  .av-card-hover {
     animation: none;
+    transition: none;
   }
 }
