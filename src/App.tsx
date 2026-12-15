@@ -1424,7 +1424,50 @@ export function App() {
     });
   };
 
-  const heroProduct = productById("iphone-18-pro-256");
+  const heroProduct = productById("iphone-18-pro-max-256");
+
+  /* ---------- home no estilo do exemplo 1 ----------
+     Categorias, destaques e banners usam só produtos e preços reais do
+     catálogo (com os ajustes de preço do dono via priceOf). */
+  const scrollToId = (id: string) =>
+    document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
+  const goToCategory = (c: "iphone" | "watch" | "mac") => {
+    setCategory(c);
+    setGen("all");
+    setLine("");
+    setFavOnly(false);
+    scrollToId("catalogo");
+  };
+  const featured = [
+    "iphone-18-pro-max-256",
+    "iphone-17-pro-max-256",
+    "iphone-17-256",
+    "iphone-15-128",
+    "watch-series-10-46",
+    "watch-se-44-2gen",
+    "macbook-air-m3-13-8-256",
+    "mac-mini-m2-8-256",
+  ]
+    .map(productById)
+    .filter((p): p is Product => !!p);
+  const minPriceOf = (c: Product["category"]) =>
+    Math.min(...PRODUCTS.filter((p) => p.category === c).map(priceOf));
+  const categoryTiles: Array<{
+    id: "iphone" | "watch" | "mac";
+    label: string;
+    productId: string;
+    color: string;
+  }> = [
+    { id: "iphone", label: "iPhone", productId: "iphone-17-pro-max-256", color: "Laranja" },
+    { id: "watch", label: "Apple Watch", productId: "watch-series-10-46", color: "Dourado" },
+    { id: "mac", label: "Mac", productId: "macbook-air-m3-13-8-256", color: "Starlight" },
+  ];
+  const specOf = (p: Product) =>
+    p.category === "watch"
+      ? `Caixa de ${p.screen} · ${p.chip}`
+      : p.category === "mac"
+        ? `${p.screen} · Chip ${p.chip} · ${p.storage[0]?.[0] ?? ""}`
+        : `Tela de ${p.screen} · Chip ${p.chip}`;
 
   /* ---------- order confirmation page (Google Customer Reviews) ----------
      Dedicated page on this same domain, shown after checkout and when
@@ -1722,7 +1765,7 @@ export function App() {
 
   return (
     <div className="min-h-dvh bg-[var(--bg)] text-[var(--text)]">
-      <div className="border-b border-black/5 bg-white px-4 py-2.5 text-center text-[13px] font-medium tracking-wide text-[var(--accent)]">
+      <div className="border-b border-black/5 bg-[#faf0f2] px-4 py-2 text-center text-[13px] font-medium tracking-wide text-[var(--accent)]">
         Cupom {COUPON_CODE}: <span className="font-semibold">5% OFF</span> · PAC grátis a partir de {BRL(FREE_PAC_THRESHOLD)} ·
         Pagamento pelo Mercado Pago
       </div>
@@ -1735,12 +1778,33 @@ export function App() {
               Apple<span className="text-[var(--accent)]">Verse</span>
             </span>
           </a>
-          <nav className="order-3 flex w-full gap-0.5 text-[13px] text-[var(--dim)] sm:order-none sm:w-auto" aria-label="Navegação da loja">
-            <a className="rounded-full px-2.5 py-2 transition hover:text-[var(--text)]" href="#catalogo">Catálogo</a>
-            <a className="rounded-full px-2.5 py-2 transition hover:text-[var(--text)]" href="#entrega">Entrega</a>
-            <a className="rounded-full px-2.5 py-2 transition hover:text-[var(--text)]" href="#pedidos">Meus pedidos</a>
+          <nav className="order-3 flex w-full justify-center gap-0.5 text-[15px] font-medium text-[var(--dim)] lg:order-none lg:mx-auto lg:w-auto" aria-label="Navegação da loja">
+            {(
+              [
+                ["iphone", "iPhone"],
+                ["watch", "Apple Watch"],
+                ["mac", "Mac"],
+              ] as const
+            ).map(([c, label]) => (
+              <button
+                key={c}
+                type="button"
+                aria-pressed={category === c}
+                onClick={() => goToCategory(c)}
+                className={`rounded-full px-3 py-2 transition hover:text-[var(--text)] ${category === c ? "text-[var(--accent)]" : ""}`}
+              >
+                {label}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => scrollToId("ofertas")}
+              className="rounded-full px-3 py-2 font-semibold text-[var(--accent2)] transition hover:text-[var(--accent)]"
+            >
+              Ofertas
+            </button>
           </nav>
-          <div className="relative order-4 w-full sm:order-none sm:w-auto sm:flex-1">
+          <div className="relative order-4 w-full lg:order-none lg:w-52 lg:flex-none xl:w-64">
             <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 opacity-50">
               <SearchIcon />
             </span>
@@ -1780,69 +1844,280 @@ export function App() {
         </div>
       </header>
 
-      {/* hero */}
-      <section
-        id="inicio"
-        className="overflow-hidden bg-gradient-to-b from-white via-[#fbfbfd] to-[#f5f5f7]"
-      >
-        <div className="mx-auto max-w-6xl px-4 pb-14 pt-14 text-center sm:px-6 sm:pb-20 sm:pt-20">
-          <div>
-            <p className="text-base font-semibold text-[#c75b21]">
-              iPhone 18 Pro · Bordô
-            </p>
-            <h1 className="mx-auto mt-3 max-w-4xl text-[40px] font-semibold leading-[1.05] tracking-tight sm:text-6xl lg:text-7xl">
-              iPhone 15 ao 18 Pro Max, Apple Watch e Mac.
-            </h1>
-            <p className="mx-auto mt-5 max-w-2xl text-lg leading-relaxed text-[var(--dim)] sm:text-xl">
-              iPhones, Apple Watches, MacBooks e Mac mini selecionados nas cores disponíveis, com
-              entrega calculada pelo seu CEP e pagamento seguro pelo Mercado
-              Pago — Pix, cartão em até 12x ou boleto.
-            </p>
-            <div className="mt-8 flex flex-col items-center justify-center gap-x-6 gap-y-2 sm:flex-row sm:gap-y-3">
-              <a href="#catalogo" className={btnPrimary}>Ver o catálogo</a>
-              <a
-                href="#entrega"
-                className="inline-flex items-center gap-1 px-2 py-3 text-[17px] font-medium text-[var(--accent)] hover:underline"
-              >
-                Calcular entrega <span aria-hidden="true">›</span>
-              </a>
-            </div>
-            {heroProduct && (
-              <p className="mt-6 text-[var(--dim)]">
-                iPhone 18 Pro 256 GB por{" "}
-                <strong className="price-num text-xl font-semibold text-[var(--accent)]">
-                  {BRL(priceOf(heroProduct))}
-                </strong>{" "}
-                ou 12x de {BRL(priceOf(heroProduct) / 12)}
+      {/* banner / hero — destaque do exemplo 1: texto à esquerda,
+          foto grande à direita, benefícios discretos embaixo */}
+      <section id="inicio" className="overflow-hidden bg-[#f5f5f7]">
+        <div className="mx-auto max-w-6xl px-4 pb-10 pt-12 sm:px-6 lg:pb-12 lg:pt-16">
+          <div className="grid items-center gap-10 lg:grid-cols-2 lg:gap-14">
+            <div>
+              <span className="inline-flex items-center rounded-full bg-[var(--accent)] px-3 py-1 text-xs font-bold uppercase tracking-[0.14em] text-[var(--on-accent)]">
+                Novo
+              </span>
+              <h1 className="mt-5 text-5xl font-light leading-[1.04] tracking-tight sm:text-6xl lg:text-7xl">
+                iPhone 18{" "}
+                <span className="font-semibold text-[var(--accent)]">
+                  Pro Max
+                </span>
+              </h1>
+              <p className="mt-5 max-w-xl text-lg leading-relaxed text-[var(--dim)] sm:text-xl">
+                Tela de 6,9 polegadas, chip A20 Pro e 256 GB — lacrado, com
+                nota fiscal e garantia Apple, nas cores disponíveis.
               </p>
-            )}
+              {heroProduct && (
+                <div className="mt-7">
+                  <p className="text-sm font-medium text-[var(--dim)]">
+                    A partir de
+                  </p>
+                  <p className="price-num mt-1 bg-gradient-to-r from-[#7a1f33] to-[#e87a3d] bg-clip-text text-4xl font-semibold tracking-tight text-transparent sm:text-5xl">
+                    {BRL(priceOf(heroProduct))}
+                  </p>
+                  <p className="mt-2 text-[15px] text-[var(--dim)]">
+                    ou 12x de {BRL(priceOf(heroProduct) / 12)} no cartão ·
+                    cupom {COUPON_CODE} com 5% OFF
+                  </p>
+                </div>
+              )}
+              <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3">
+                <button
+                  type="button"
+                  onClick={() => heroProduct && openDetail(heroProduct)}
+                  className="inline-flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#7a1f33] to-[#e87a3d] px-8 py-3.5 text-base font-semibold text-white shadow-[0_10px_24px_rgba(122,31,51,0.25)] transition hover:brightness-110 active:scale-[0.98]"
+                >
+                  Comprar agora
+                </button>
+                <a
+                  href="#catalogo"
+                  className="inline-flex items-center gap-1 px-1 py-3 text-[17px] font-medium text-[var(--accent)] hover:underline"
+                >
+                  Ver todo o catálogo <span aria-hidden="true">›</span>
+                </a>
+              </div>
+            </div>
+            <img
+              src={iphone18ProMaxBordoImg}
+              alt="Foto do iPhone 18 Pro Max na cor bordô, visto de trás e de frente"
+              className="mx-auto w-full max-w-sm rounded-[2rem] mix-blend-multiply sm:max-w-md lg:max-w-lg"
+            />
           </div>
-          <img
-            src={iphone18ProBordoImg}
-            alt="Foto do iPhone 18 Pro na cor bordô, visto de trás e de lado"
-            className="mx-auto mt-12 w-full max-w-[26rem] rounded-[2.5rem] bg-white object-contain p-6 shadow-[0_24px_60px_rgba(0,0,0,0.08)] sm:max-w-md sm:p-10"
-          />
+          <ul
+            className="mt-12 grid grid-cols-1 gap-4 border-t border-black/5 pt-6 text-sm text-[var(--dim)] sm:grid-cols-3"
+            aria-label="Vantagens da compra"
+          >
+            <li className="flex items-center gap-2.5">
+              <span className="shrink-0 text-[var(--accent)]">
+                <TruckIcon />
+              </span>
+              PAC grátis a partir de {BRL(FREE_PAC_THRESHOLD)}
+            </li>
+            <li className="flex items-center gap-2.5">
+              <span className="shrink-0 text-[var(--accent)]">
+                <CardIcon />
+              </span>
+              Até 12x no cartão, Pix ou boleto pelo Mercado Pago
+            </li>
+            <li className="flex items-center gap-2.5">
+              <span className="shrink-0 text-[var(--accent)]">
+                <ShieldIcon />
+              </span>
+              Lacrado, com nota fiscal e garantia Apple
+            </li>
+          </ul>
         </div>
       </section>
 
-      {/* benefits */}
-      <section className="mx-auto grid max-w-6xl grid-cols-1 gap-4 px-4 pt-12 sm:grid-cols-2 sm:px-6 lg:grid-cols-4" aria-label="Vantagens da loja">
-        {[
-          { icon: <CardIcon />, title: "Pix, cartão ou boleto", text: "Pagamento processado pelo Mercado Pago, com a proteção da compra." },
-          { icon: <ShieldIcon />, title: "Lacrado, garantia Apple", text: "Produtos lacrados, com nota fiscal, garantia do fabricante e 7 dias para desistir da compra." },
-          { icon: <TruckIcon />, title: "Entrega para todo o Brasil", text: `PAC grátis em compras a partir de ${BRL(FREE_PAC_THRESHOLD)}.` },
-          { icon: <RefreshIcon />, title: "Até 12x no cartão", text: "Parcele em até 12 vezes e acompanhe o pedido em Meus pedidos." },
-        ].map((b) => (
-          <div key={b.title} className="av-card p-6">
-            <span className="grid h-11 w-11 place-items-center rounded-full bg-[#faf0f2] text-[var(--accent)]">{b.icon}</span>
-            <h3 className="mt-4 font-semibold">{b.title}</h3>
-            <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{b.text}</p>
+      {/* categorias — fileira com foto e nome, como no exemplo 1 */}
+      <section className="mx-auto max-w-6xl px-4 pt-12 sm:px-6" aria-label="Categorias da loja">
+        <div className="grid grid-cols-3 gap-3 sm:gap-5">
+          {categoryTiles.map((t) => {
+            const p = productById(t.productId);
+            if (!p) return null;
+            const count = PRODUCTS.filter((x) => x.category === t.id).length;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => goToCategory(t.id)}
+                aria-label={`Ver ${t.label} no catálogo`}
+                className="av-card av-card-hover flex flex-col items-center px-3 py-5 text-center sm:py-7"
+              >
+                <ProductPhoto
+                  product={p}
+                  colorName={t.color}
+                  className="h-20 w-full object-contain sm:h-32"
+                />
+                <span className="mt-3 text-[15px] font-semibold tracking-tight sm:text-lg">
+                  {t.label}
+                </span>
+                <span className="text-xs text-[var(--dim)] sm:text-sm">
+                  {count} modelos
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* destaques / ofertas — produtos reais, preços reais */}
+      <section id="ofertas" className="mx-auto max-w-6xl scroll-mt-52 px-4 pt-16 sm:px-6 lg:scroll-mt-28">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 className="text-4xl font-semibold tracking-tight sm:text-5xl">
+              Destaques
+            </h2>
+            <p className="mt-2 text-lg text-[var(--dim)]">
+              Os modelos em evidência da loja — com o cupom {COUPON_CODE} você
+              ainda leva 5% OFF no subtotal.
+            </p>
           </div>
-        ))}
+          <button
+            type="button"
+            onClick={() => {
+              setCategory("all");
+              setGen("all");
+              setLine("");
+              setFavOnly(false);
+              scrollToId("catalogo");
+            }}
+            className="px-1 py-2 text-[17px] font-medium text-[var(--accent)] hover:underline"
+          >
+            Ver todo o catálogo <span aria-hidden="true">›</span>
+          </button>
+        </div>
+        <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          {featured.map((p) => {
+            const ci = cardColor[p.id] ?? 0;
+            const color = p.colors[ci] ?? p.colors[0];
+            const price = priceOf(p);
+            if (!color) return null;
+            return (
+              <article key={p.id} className="av-card av-card-hover relative flex flex-col p-5">
+                {p.badge && (
+                  <span className="absolute left-4 top-4 z-10 rounded-full bg-[var(--accent)] px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-[var(--on-accent)]">
+                    {p.badge === "Lançamento" ? "Novo" : p.badge}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  aria-label={`Ver detalhes do ${p.name}`}
+                  onClick={() => openDetail(p)}
+                  className="block w-full"
+                >
+                  <ProductPhoto
+                    product={p}
+                    colorName={color.name}
+                    className="h-44 w-full rounded-3xl bg-[#fbfbfd] object-contain p-3"
+                  />
+                </button>
+                <h3 className="mt-4 text-[17px] font-semibold tracking-tight">
+                  {p.name}
+                </h3>
+                <p className="text-sm text-[var(--dim)]">{specOf(p)}</p>
+                <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label={`Cores do ${p.name} em destaque`}>
+                  {p.colors.map((c, i) => (
+                    <button
+                      key={c.name}
+                      type="button"
+                      aria-label={`Cor ${c.name} do ${p.name} em destaque`}
+                      aria-pressed={i === ci}
+                      title={c.name}
+                      onClick={() => setCardColor((prev) => ({ ...prev, [p.id]: i }))}
+                      className={`h-7 w-7 rounded-full border ${
+                        i === ci
+                          ? "ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-white"
+                          : "border-black/15"
+                      }`}
+                      style={{ background: c.hex }}
+                    />
+                  ))}
+                </div>
+                <div className="mt-3">
+                  <div className="price-num text-[22px] font-semibold tracking-tight text-[var(--accent2)]">
+                    {BRL(price)}
+                  </div>
+                  <p className="price-num text-sm text-[var(--dim)]">
+                    ou 12x de {BRL(price / 12)} no cartão
+                  </p>
+                </div>
+                <div className="mt-4 flex gap-2">
+                  <button
+                    type="button"
+                    className={`${btnSoft} flex-1 px-3`}
+                    onClick={() => {
+                      addToCart(p, ci, 0, 1);
+                      showToast(`${p.name} adicionado à sacola`);
+                    }}
+                  >
+                    Adicionar
+                  </button>
+                  <button
+                    type="button"
+                    className={`${btnPrimary} flex-1 px-3 py-2.5`}
+                    onClick={() => openDetail(p)}
+                  >
+                    Ver produto
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* banners promocionais: Mac e Apple Watch */}
+      <section className="mx-auto grid max-w-6xl grid-cols-1 gap-5 px-4 pt-12 sm:px-6 md:grid-cols-2" aria-label="Mac e Apple Watch em destaque">
+        {(
+          [
+            {
+              id: "mac" as const,
+              title: "Mac",
+              text: "MacBook Air, MacBook Pro e Mac mini com chip Apple, lacrados e com nota fiscal.",
+              productId: "macbook-air-m3-13-8-256",
+              color: "Starlight",
+              button: "Ver Macs",
+            },
+            {
+              id: "watch" as const,
+              title: "Apple Watch",
+              text: "Ultra 2, Série 10, Série 9 e SE — escolha o tamanho da caixa e a pulseira.",
+              productId: "watch-ultra-2-49-2023",
+              color: "Natural · pulseira Laranja",
+              button: "Ver Apple Watch",
+            },
+          ]
+        ).map((b) => {
+          const p = productById(b.productId);
+          if (!p) return null;
+          return (
+            <article key={b.id} className="av-card av-card-hover overflow-hidden">
+              <div className="flex h-full flex-col sm:flex-row">
+                <div className="flex flex-1 flex-col justify-center p-7 sm:p-8">
+                  <h3 className="text-3xl font-semibold tracking-tight">{b.title}</h3>
+                  <p className="mt-2 leading-relaxed text-[var(--dim)]">{b.text}</p>
+                  <p className="mt-4 text-sm font-medium text-[var(--dim)]">A partir de</p>
+                  <p className="price-num text-3xl font-semibold tracking-tight text-[var(--accent)]">
+                    {BRL(minPriceOf(b.id))}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => goToCategory(b.id)}
+                    className="mt-5 inline-flex w-fit items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#7a1f33] to-[#e87a3d] px-6 py-3 text-[15px] font-semibold text-white shadow-[0_10px_24px_rgba(122,31,51,0.22)] transition hover:brightness-110 active:scale-[0.98]"
+                  >
+                    {b.button}
+                  </button>
+                </div>
+                <ProductPhoto
+                  product={p}
+                  colorName={b.color}
+                  className="h-52 w-full shrink-0 bg-[#fbfbfd] object-contain p-4 sm:h-auto sm:w-2/5"
+                />
+              </div>
+            </article>
+          );
+        })}
       </section>
 
       {/* catalog */}
-      <main id="catalogo" className="mx-auto max-w-6xl px-4 pt-16 sm:px-6">
+      <main id="catalogo" className="mx-auto max-w-6xl scroll-mt-52 px-4 pt-16 sm:px-6 lg:scroll-mt-28">
         <h2 className="text-4xl font-semibold tracking-tight sm:text-5xl">Catálogo</h2>
         <p className="mt-2 text-lg text-[var(--dim)]">
           Do iPhone 15 ao iPhone 18 Pro Max, Apple Watch e Mac — escolha a
@@ -2071,7 +2346,7 @@ export function App() {
       </main>
 
       {/* delivery calculator */}
-      <section id="entrega" className="mx-auto max-w-6xl scroll-mt-44 px-4 pt-16 sm:scroll-mt-28 sm:px-6">
+      <section id="entrega" className="mx-auto max-w-6xl scroll-mt-52 px-4 pt-16 sm:px-6 lg:scroll-mt-28">
         <div className="av-card p-6 sm:p-10">
           <h2 className="text-3xl font-semibold tracking-tight">Calcular entrega</h2>
           <p className="mt-1 text-[var(--dim)]">
@@ -2235,6 +2510,22 @@ export function App() {
             </details>
           ))}
         </div>
+      </section>
+
+      {/* benefícios no fim da página, antes do rodapé */}
+      <section className="mx-auto grid max-w-6xl grid-cols-1 gap-4 px-4 pt-16 sm:grid-cols-2 sm:px-6 lg:grid-cols-4" aria-label="Vantagens da loja">
+        {[
+          { icon: <TruckIcon />, title: "Entrega para todo o Brasil", text: `PAC grátis em compras a partir de ${BRL(FREE_PAC_THRESHOLD)}, com retirada em Campinas/SP mediante agendamento.` },
+          { icon: <CardIcon />, title: "Até 12x no cartão", text: "Parcele em até 12 vezes ou pague no Pix e no boleto pelo Mercado Pago." },
+          { icon: <RefreshIcon />, title: "Troca e devolução", text: "7 dias corridos do recebimento para desistir da compra, conforme a política de trocas e devoluções." },
+          { icon: <ShieldIcon />, title: "Compra segura", text: "Produtos lacrados, com nota fiscal e garantia Apple, e pagamento processado pelo Mercado Pago." },
+        ].map((b) => (
+          <div key={b.title} className="av-card p-6">
+            <span className="grid h-11 w-11 place-items-center rounded-full bg-[#faf0f2] text-[var(--accent)]">{b.icon}</span>
+            <h3 className="mt-4 font-semibold">{b.title}</h3>
+            <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{b.text}</p>
+          </div>
+        ))}
       </section>
 
       <StoreFooter wide />
