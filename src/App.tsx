@@ -11,6 +11,7 @@ import {
   type Product,
   type ShipInfo,
 } from "./catalog";
+import logoAppleVerseImg from "./src/assets/logo-appleverse.png";
 import iphone18ProMaxPretoImg from "./src/assets/products/iphone-18-pro-max-preto.jpg";
 import iphone18ProMaxBrancoImg from "./src/assets/products/iphone-18-pro-max-branco.jpg";
 import iphone18ProMaxAzulImg from "./src/assets/products/iphone-18-pro-max-azul.jpg";
@@ -1728,8 +1729,11 @@ export function App() {
 
       <header className="sticky top-0 z-40 border-b border-black/5 bg-white/80 backdrop-blur-xl backdrop-saturate-150">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 sm:px-6">
-          <a href="#inicio" className="text-[22px] font-semibold tracking-tight">
-            Apple<span className="text-[var(--accent)]">Verse</span>
+          <a href="#inicio" aria-label="AppleVerse — voltar ao início" className="flex shrink-0 items-center gap-2 text-[22px] font-semibold tracking-tight">
+            <img src={logoAppleVerseImg} alt="" className="h-9 w-auto sm:h-10" />
+            <span>
+              Apple<span className="text-[var(--accent)]">Verse</span>
+            </span>
           </a>
           <nav className="order-3 flex w-full gap-0.5 text-[13px] text-[var(--dim)] sm:order-none sm:w-auto" aria-label="Navegação da loja">
             <a className="rounded-full px-2.5 py-2 transition hover:text-[var(--text)]" href="#catalogo">Catálogo</a>
