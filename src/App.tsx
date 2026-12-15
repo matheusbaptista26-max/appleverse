@@ -79,42 +79,77 @@ const BRL = (v: number) =>
 const BRLCents = (c: number) => BRL(c / 100);
 
 /* Google Ads "Compra" conversion (conta 342-045-5344). The global tag
-   AW-18626422189 is loaded in index.html; this event fires ONLY when an
-   order is created at checkout — the closest point to a purchase, since
-   the payment itself happens on Mercado Pago. Value is the order total
-   (products + shipping − coupon discount) and transaction_id is the
-   order code, so Google can dedupe. */
+   AW-18626422189 is loaded in index.html. The conversion fires ONLY on
+   the order confirmation page (/pedido/<code>) when the Mercado Pago
+   return reports an approved payment (status / collection_status =
+   "approved" in the back_url query string) — never at order creation,
+   so abandoning checkout no longer counts as a purchase. Value is the
+   real order total from the server (products + shipping − coupon
+   discount) in BRL and transaction_id is the order code. A per-order
+   localStorage flag (plus an in-memory set) prevents firing twice for
+   the same order across reloads and revisits. */
 const ADS_CONVERSION_SEND_TO = "AW-18626422189/nYPfCI-djckdEK3L4rFF";
+const GA4_MEASUREMENT_ID = "G-QHWZN58M7J";
 const firedConversions = new Set<string>();
+const firedOrderCreated = new Set<string>();
+
+function gtagEvent(name: string, params: Record<string, unknown>) {
+  const w = window as unknown as {
+    dataLayer?: unknown[];
+    gtag?: (...args: unknown[]) => void;
+  };
+  if (typeof w.gtag === "function") {
+    w.gtag("event", name, params);
+  } else {
+    w.dataLayer = w.dataLayer ?? [];
+    w.dataLayer.push(["event", name, params]);
+  }
+}
 
 function trackAdsConversion(order: { code: string; totalCents: number }) {
   if (firedConversions.has(order.code)) return;
+  const storageKey = `av-ads-conversion-${order.code}`;
+  try {
+    if (localStorage.getItem(storageKey)) {
+      firedConversions.add(order.code);
+      return;
+    }
+  } catch {
+    /* localStorage unavailable: the in-memory set still dedupes */
+  }
   firedConversions.add(order.code);
   try {
-    const w = window as unknown as {
-      dataLayer?: unknown[];
-      gtag?: (...args: unknown[]) => void;
-    };
-    if (typeof w.gtag === "function") {
-      w.gtag("event", "conversion", {
-        send_to: ADS_CONVERSION_SEND_TO,
-        value: order.totalCents / 100,
-        currency: "BRL",
-        transaction_id: order.code,
-      });
-    } else {
-      w.dataLayer = w.dataLayer ?? [];
-      w.dataLayer.push([
-        "event",
-        "conversion",
-        {
-          send_to: ADS_CONVERSION_SEND_TO,
-          value: order.totalCents / 100,
-          currency: "BRL",
-          transaction_id: order.code,
-        },
-      ]);
+    gtagEvent("conversion", {
+      send_to: ADS_CONVERSION_SEND_TO,
+      value: order.totalCents / 100,
+      currency: "BRL",
+      transaction_id: order.code,
+    });
+    try {
+      localStorage.setItem(storageKey, "1");
+    } catch {
+      /* ignore */
     }
+  } catch {
+    firedConversions.delete(order.code);
+    /* analytics must never break the confirmation page */
+  }
+}
+
+/* Secondary observation signal only: an order was created and its
+   Mercado Pago payment link generated, but the payment may never
+   happen. Sent to GA4 as "pedido_criado" (send_to pins it there); it
+   never fires the Google Ads conversion, so it cannot drive bidding. */
+function trackOrderCreated(order: { code: string; totalCents: number }) {
+  if (firedOrderCreated.has(order.code)) return;
+  firedOrderCreated.add(order.code);
+  try {
+    gtagEvent("pedido_criado", {
+      send_to: GA4_MEASUREMENT_ID,
+      value: order.totalCents / 100,
+      currency: "BRL",
+      transaction_id: order.code,
+    });
   } catch {
     /* analytics must never break checkout */
   }
@@ -187,27 +222,49 @@ function triggerGoogleReviewsOptIn(order: GoogleReviewsOrder) {
    /pedido/<code> (the Mercado Pago back_url on appleverse.com.br),
    ?pedido=<code>, or #/pedido/<code> (in-app navigation). An optional
    token comes from ?token= / #/pedido/<code>?token=; when absent, the
-   access token saved in this browser at checkout is used. */
-function parseConfirmationRoute(): { code: string; token?: string } | null {
+   access token saved in this browser at checkout is used. The Mercado
+   Pago return also carries the payment result (status /
+   collection_status + external_reference), parsed into
+   paymentApproved — true only for an approved payment of this order. */
+function parseConfirmationRoute(): {
+  code: string;
+  token?: string;
+  paymentApproved: boolean;
+} | null {
   try {
     const url = new URL(window.location.href);
     const fromPath = url.pathname.match(/\/pedido\/([A-Za-z0-9-]+)/)?.[1];
     const fromQuery = url.searchParams.get("pedido") ?? undefined;
     let fromHash: string | undefined;
     let hashToken: string | undefined;
+    let hashParams: URLSearchParams | null = null;
     const hash = url.hash.replace(/^#\/?/, "");
     const [hashPath, hashQuery] = hash.split("?");
     if (hashPath?.startsWith("pedido/")) {
       fromHash = hashPath.slice("pedido/".length).split("/")[0];
     }
     if (hashQuery) {
-      hashToken = new URLSearchParams(hashQuery).get("token") ?? undefined;
+      hashParams = new URLSearchParams(hashQuery);
+      hashToken = hashParams.get("token") ?? undefined;
     }
     const code = fromPath ?? fromQuery ?? fromHash;
     if (!code) return null;
+    /* Mercado Pago appends the payment result to the back_url return:
+       status / collection_status is "approved" only when the payment
+       was approved, and external_reference is the order code. Pending,
+       in_process, rejected — or no return params at all — must not
+       count as a purchase. */
+    const mpParam = (name: string) =>
+      url.searchParams.get(name) ?? hashParams?.get(name) ?? undefined;
+    const paymentStatus = mpParam("status") ?? mpParam("collection_status");
+    const externalReference = mpParam("external_reference");
+    const paymentApproved =
+      paymentStatus === "approved" &&
+      (externalReference === undefined || externalReference === code);
     return {
       code,
       token: url.searchParams.get("token") ?? hashToken ?? undefined,
+      paymentApproved,
     };
   } catch {
     return null;
@@ -926,7 +983,7 @@ export function App() {
   const goToConfirmation = (code: string) => {
     setOrderCode(code);
     if (parseConfirmationRoute()?.code === code) {
-      setConfirmationRoute({ code });
+      setConfirmationRoute({ code, paymentApproved: false });
     } else {
       window.location.hash = `/pedido/${code}`;
     }
@@ -984,6 +1041,19 @@ export function App() {
   useEffect(() => {
     if (confirmationOrder) triggerGoogleReviewsOptIn(confirmationOrder);
   }, [confirmationOrder]);
+  /* Google Ads conversion: only on the confirmation page when the
+     Mercado Pago return says the payment was approved, for that exact
+     order, with the server-side total. trackAdsConversion dedupes per
+     order via localStorage. */
+  useEffect(() => {
+    if (
+      confirmationRoute?.paymentApproved &&
+      confirmationOrder &&
+      confirmationOrder.code === confirmationRoute.code
+    ) {
+      trackAdsConversion(confirmationOrder);
+    }
+  }, [confirmationRoute, confirmationOrder]);
   const retryConfirmation = (code: string) => {
     void (async () => {
       setConfirmationRetryPending(true);
@@ -1154,7 +1224,7 @@ export function App() {
         setCreatingOrder(true);
         try {
           const data = await api.createOrder(args);
-          trackAdsConversion(data.order);
+          trackOrderCreated(data.order);
           const creds = [
             { code: data.order.code, token: data.accessToken },
             ...orderCredentials.filter((c) => c.code !== data.order.code),
