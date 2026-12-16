@@ -831,11 +831,13 @@ function LegalSections() {
         <h3 className={legalH3}>Entrega</h3>
         <p>
           Entregamos para todo o Brasil pelos Correios ou transportadora,
-          nas opções (como PAC e SEDEX) e prazos estimados exibidos a partir
-          do seu CEP no fechamento da compra. Os prazos são estimativas
-          contadas da confirmação do pagamento e podem variar por fatores
-          dos Correios/transportadora e da região de destino. O frete, quando
-          cobrado, aparece discriminado antes da confirmação do pedido.
+          nas opções (como PAC e SEDEX) exibidas a partir do seu CEP no
+          fechamento da compra. O prazo total de entrega é de 7 a 10 dias
+          úteis, contado da confirmação do pagamento e já incluindo até 3
+          dias úteis de compra/preparação do produto mais o transporte; a
+          estimativa exata varia conforme a opção escolhida e a região de
+          destino. O frete, quando cobrado, aparece discriminado antes da
+          confirmação do pedido.
         </p>
         <h3 className={legalH3}>Trocas, devoluções e garantia</h3>
         <p>
@@ -1686,6 +1688,11 @@ export function App() {
                     <dt className="font-semibold">Entrega estimada</dt>
                     <dd className="text-[var(--dim)]">
                       até {formatDeliveryDate(order.estimatedDeliveryDate)}
+                      <span className="block">
+                        Prazo total de 7 a 10 dias úteis após a confirmação
+                        do pagamento, já incluindo até 3 dias úteis de
+                        compra/preparação do produto mais o transporte.
+                      </span>
                     </dd>
                   </div>
                   <div>
@@ -2350,7 +2357,10 @@ export function App() {
         <div className="av-card p-6 sm:p-10">
           <h2 className="text-3xl font-semibold tracking-tight">Calcular entrega</h2>
           <p className="mt-1 text-[var(--dim)]">
-            Informe seu CEP para ver prazos e valores de frete.
+            Prazo total de 7 a 10 dias úteis, contado da confirmação do
+            pagamento e já incluindo até 3 dias úteis de compra/preparação do
+            produto mais o transporte. Informe seu CEP para ver a estimativa
+            de cada opção e os valores de frete.
           </p>
           <p className="mt-2 text-[var(--dim)]">
             Retirada em Campinas/SP mediante agendamento pelo WhatsApp{" "}
@@ -2499,7 +2509,7 @@ export function App() {
         <div className="mt-4 divide-y divide-[var(--border)] av-card px-6 sm:px-8">
           {[
             ["Como funciona o pagamento?", "Ao finalizar o pedido, geramos um link de pagamento do Mercado Pago. Lá você paga com Pix, cartão de crédito em até 12x ou boleto, sem informar dados do cartão nesta loja."],
-            ["Qual o prazo de entrega?", "Depende do seu CEP e da opção escolhida (PAC, SEDEX ou Expresso na Grande São Paulo). Use a calculadora de entrega acima para ver prazos e valores."],
+            ["Qual o prazo de entrega?", "O prazo total é de 7 a 10 dias úteis, contado da confirmação do pagamento e já incluindo até 3 dias úteis de compra/preparação do produto mais o transporte. A estimativa exata depende do seu CEP e da opção escolhida (PAC, SEDEX ou Expresso na Grande São Paulo) — use a calculadora de entrega acima para ver prazos e valores."],
             ["Vocês têm retirada?", "Retirada em Campinas/SP mediante agendamento pelo WhatsApp (19) 3195-1955, em horário comercial (8h às 18h)."],
             ["O iPhone é novo? Tem garantia?", "Sim: novo, lacrado, com nota fiscal e garantia do fabricante. Você tem 7 dias corridos do recebimento para desistir da compra (CDC) e cobertura em caso de defeito — veja a Política de troca e devolução no rodapé."],
             ["O cupom APPLEVERSE10 vale para tudo?", "Vale para todo o catálogo: 5% de desconto sobre o subtotal, aplicado automaticamente no total do pedido."],
@@ -2515,7 +2525,7 @@ export function App() {
       {/* benefícios no fim da página, antes do rodapé */}
       <section className="mx-auto grid max-w-6xl grid-cols-1 gap-4 px-4 pt-16 sm:grid-cols-2 sm:px-6 lg:grid-cols-4" aria-label="Vantagens da loja">
         {[
-          { icon: <TruckIcon />, title: "Entrega para todo o Brasil", text: `PAC grátis em compras a partir de ${BRL(FREE_PAC_THRESHOLD)}, com retirada em Campinas/SP mediante agendamento.` },
+          { icon: <TruckIcon />, title: "Entrega para todo o Brasil", text: `Entrega em 7 a 10 dias úteis após a confirmação do pagamento. PAC grátis em compras a partir de ${BRL(FREE_PAC_THRESHOLD)}, com retirada em Campinas/SP mediante agendamento.` },
           { icon: <CardIcon />, title: "Até 12x no cartão", text: "Parcele em até 12 vezes ou pague no Pix e no boleto pelo Mercado Pago." },
           { icon: <RefreshIcon />, title: "Troca e devolução", text: "7 dias corridos do recebimento para desistir da compra, conforme a política de trocas e devoluções." },
           { icon: <ShieldIcon />, title: "Compra segura", text: "Produtos lacrados, com nota fiscal e garantia Apple, e pagamento processado pelo Mercado Pago." },
