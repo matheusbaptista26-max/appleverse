@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://appleverse.com.br/sitemap.xml

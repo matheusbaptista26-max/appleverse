@@ -488,13 +488,7 @@ const LEGAL_LINKS: Array<[string, string]> = [
   ["politica-de-privacidade", "Política de privacidade"],
 ];
 
-function StoreFooter({
-  wide = false,
-  onSection,
-}: {
-  wide?: boolean;
-  onSection?: (id: string) => void;
-}) {
+function StoreFooter({ wide = false }: { wide?: boolean }) {
   const linkCls =
     "inline-block py-1 font-medium text-[var(--text)] underline-offset-4 hover:underline";
   return (
@@ -527,23 +521,9 @@ function StoreFooter({
             <ul className="mt-1">
               {LEGAL_LINKS.map(([id, label]) => (
                 <li key={id}>
-                  {onSection ? (
-                    <button
-                      type="button"
-                      className={linkCls}
-                      onClick={() => onSection(id)}
-                    >
-                      {label}
-                    </button>
-                  ) : (
-                    <a
-                      className={linkCls}
-                      href={`#${id}`}
-                      onClick={() => openLegalSection(id)}
-                    >
-                      {label}
-                    </a>
-                  )}
+                  <a className={linkCls} href={`/${id}`}>
+                    {label}
+                  </a>
                 </li>
               ))}
             </ul>
@@ -1755,17 +1735,7 @@ export function App() {
           )}
         </main>
 
-        <StoreFooter
-          onSection={(id) => {
-            leaveConfirmation();
-            setTimeout(() => {
-              openLegalSection(id);
-              document
-                .getElementById(id)
-                ?.scrollIntoView({ behavior: "smooth" });
-            }, 60);
-          }}
-        />
+        <StoreFooter />
       </div>
     );
   }
