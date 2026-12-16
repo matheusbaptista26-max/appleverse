@@ -272,6 +272,25 @@ function parseConfirmationRoute(): {
   }
 }
 
+/* ---------- product deep link ----------
+   The static /produto/<id> pages (Merchant Center feed landing pages)
+   point their Comprar button at /?produto=<id>; the store opens that
+   product's detail (color/storage/quantity, add to bag / buy now) on
+   load. Unknown ids — and order-confirmation URLs — are ignored and
+   the home renders as usual. */
+function parseProductRoute(): string | null {
+  try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("pedido") || /\/pedido\//.test(url.pathname)) {
+      return null;
+    }
+    const id = url.searchParams.get("produto");
+    return id && productById(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 /** "2026-12-18" → "sexta-feira, 18 de dezembro de 2026" (pt-BR). */
 function formatDeliveryDate(iso: string): string {
   const d = new Date(`${iso}T12:00:00`);
@@ -1141,7 +1160,9 @@ export function App() {
   const [cepCalc, setCepCalc] = useState("");
   const [cepCalcError, setCepCalcError] = useState("");
   const [cartOpen, setCartOpen] = useState(false);
-  const [detailId, setDetailId] = useState<string | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(() =>
+    parseProductRoute(),
+  );
   const [detailColor, setDetailColor] = useState(0);
   const [detailStorage, setDetailStorage] = useState(0);
   const [detailQty, setDetailQty] = useState(1);
