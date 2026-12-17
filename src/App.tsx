@@ -1379,9 +1379,11 @@ export function App() {
   const [line, setLine] = useState("");
   const [sort, setSort] = useState("relevancia");
   const [favOnly, setFavOnly] = useState(false);
-  const [favs, setFavs] = useState<string[]>(() => load("av-favs", []));
+  const [favs, setFavs] = useState<string[]>(() => load<string[]>("av-favs", []).filter((id) => productById(id)));
   const [cardColor, setCardColor] = useState<Record<string, number>>({});
-  const [cart, setCart] = useState<CartItem[]>(() => load("av-cart", []));
+  const [cart, setCart] = useState<CartItem[]>(() =>
+    load<CartItem[]>("av-cart", []).filter((i) => productById(i.productId)),
+  );
   const [couponInput, setCouponInput] = useState("");
   const [coupon, setCoupon] = useState<string | null>(null);
   const [couponMsg, setCouponMsg] = useState("");
