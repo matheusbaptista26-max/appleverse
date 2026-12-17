@@ -673,7 +673,9 @@ function LegalSections() {
           todo o Brasil. Não temos loja física: todo o atendimento é feito
           pelos canais abaixo e os pedidos
           são enviados pelos Correios ou transportadora, conforme a opção de
-          entrega escolhida no fechamento da compra.
+          entrega escolhida no fechamento da compra. Também oferecemos
+          retirada em Campinas/SP com agendamento pelo WhatsApp: combinamos
+          qualquer dia e horário com você.
         </p>
         <ul className={legalUl}>
           <li>
@@ -712,7 +714,7 @@ function LegalSections() {
           Os produtos vendidos são novos, lacrados e acompanhados de nota
           fiscal. O pagamento é processado pelo Mercado Pago (Pix, cartão de
           crédito em até 12x ou boleto), sem que os dados do seu cartão
-          passem por esta loja.
+          passem por esta loja. As condições do parcelamento no cartão pelo Mercado Pago, incluindo juros se houver, são exibidas no pagamento.
         </p>
         <p>
           <strong className="text-[var(--text)]">
@@ -823,11 +825,12 @@ function LegalSections() {
           Ao finalizar a compra, você recebe um código de pedido e um link de
           pagamento do Mercado Pago. O pedido é confirmado após a aprovação
           do pagamento pelo Mercado Pago, que processa Pix, cartão de crédito
-          e boleto. Não coletamos nem armazenamos os dados do seu cartão.
+          em até 12x e boleto. As condições do parcelamento no cartão pelo Mercado Pago, incluindo juros se houver, são exibidas no pagamento. Não coletamos nem armazenamos os dados
+          do seu cartão.
           Confira os dados de entrega antes de confirmar: endereço incorreto
           ou incompleto pode atrasar ou impedir a entrega.
         </p>
-        <h3 className={legalH3}>Entrega</h3>
+        <h3 className={legalH3}>Entrega e retirada</h3>
         <p>
           Entregamos para todo o Brasil pelos Correios ou transportadora,
           nas opções (como PAC e SEDEX) exibidas a partir do seu CEP no
@@ -837,6 +840,12 @@ function LegalSections() {
           estimativa exata varia conforme a opção escolhida e a região de
           destino. O frete, quando cobrado, aparece discriminado antes da
           confirmação do pedido.
+        </p>
+        <p>
+          Também oferecemos retirada em Campinas/SP com agendamento pelo
+          WhatsApp ({COMPANY.whatsappDisplay}): combinamos qualquer dia e
+          horário com você. O horário de atendimento (8h às 18h) vale para
+          os canais de contato, não para a retirada agendada.
         </p>
         <h3 className={legalH3}>Trocas, devoluções e garantia</h3>
         <p>
@@ -1578,7 +1587,7 @@ export function App() {
                   <>
                     <p className="mt-2 leading-relaxed text-[var(--dim)]">
                       Seu link está pronto. Pague com Pix, cartão em até 12x
-                      ou boleto, no ambiente seguro do Mercado Pago.
+                      ou boleto, no ambiente seguro do Mercado Pago. As condições do parcelamento no cartão pelo Mercado Pago, incluindo juros se houver, são exibidas no pagamento.
                     </p>
                     <a
                       href={order.initPoint}
@@ -1873,6 +1882,9 @@ export function App() {
                     ou 12x de {BRL(priceOf(heroProduct) / 12)} no cartão ·
                     cupom {COUPON_CODE} com 5% OFF
                   </p>
+                  <p className="mt-1 text-xs text-[var(--dim)]">
+                    Valor de referência (preço ÷ 12); condições e juros, se houver, são exibidos no pagamento pelo Mercado Pago.
+                  </p>
                 </div>
               )}
               <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3">
@@ -1911,7 +1923,7 @@ export function App() {
               <span className="shrink-0 text-[var(--accent)]">
                 <CardIcon />
               </span>
-              Até 12x no cartão, Pix ou boleto pelo Mercado Pago
+              Até 12x no cartão pelo Mercado Pago (condições exibidas no pagamento), Pix ou boleto
             </li>
             <li className="flex items-center gap-2.5">
               <span className="shrink-0 text-[var(--accent)]">
@@ -2034,6 +2046,9 @@ export function App() {
                   </div>
                   <p className="price-num text-sm text-[var(--dim)]">
                     ou 12x de {BRL(price / 12)} no cartão
+                    <span className="block text-xs">
+                      pelo Mercado Pago; condições/juros, se houver, no pagamento
+                    </span>
                   </p>
                 </div>
                 <div className="mt-4 flex gap-2">
@@ -2303,6 +2318,9 @@ export function App() {
                         </div>
                         <p className="price-num text-sm text-[var(--dim)]">
                           ou 12x de {BRL(price / 12)} no cartão
+                          <span className="block text-xs">
+                            pelo Mercado Pago; condições/juros, se houver, no pagamento
+                          </span>
                         </p>
                       </>
                     ) : (
@@ -2363,7 +2381,8 @@ export function App() {
             >
               (19) 3195-1955
             </a>
-            , em horário comercial (8h às 18h).
+            : combinamos qualquer dia e horário com você. (O atendimento
+            pelos canais de contato é das 8h às 18h.)
           </p>
           <form
             className="mt-4 flex max-w-md gap-2"
@@ -2499,11 +2518,11 @@ export function App() {
         <h2 className="text-3xl font-semibold tracking-tight">Perguntas frequentes</h2>
         <div className="mt-4 divide-y divide-[var(--border)] av-card px-6 sm:px-8">
           {[
-            ["Como funciona o pagamento?", "Ao finalizar o pedido, geramos um link de pagamento do Mercado Pago. Lá você paga com Pix, cartão de crédito em até 12x ou boleto, sem informar dados do cartão nesta loja."],
+            ["Como funciona o pagamento?", "Ao finalizar o pedido, geramos um link de pagamento do Mercado Pago. Lá você paga com Pix, cartão de crédito em até 12x ou boleto, sem informar dados do cartão nesta loja. As condições do parcelamento no cartão pelo Mercado Pago, incluindo juros se houver, são exibidas no pagamento."],
             ["Qual o prazo de entrega?", "O prazo total é de 7 a 10 dias úteis, contado da confirmação do pagamento e já incluindo até 3 dias úteis de compra/preparação do produto mais o transporte. A estimativa exata depende do seu CEP e da opção escolhida (PAC, SEDEX ou Expresso na Grande São Paulo) — use a calculadora de entrega acima para ver prazos e valores."],
-            ["Vocês têm retirada?", "Retirada em Campinas/SP mediante agendamento pelo WhatsApp (19) 3195-1955, em horário comercial (8h às 18h)."],
+            ["Vocês têm retirada?", "Sim: retirada em Campinas/SP com agendamento pelo WhatsApp (19) 3195-1955 — combinamos qualquer dia e horário com você. O horário de atendimento (8h às 18h) vale para os canais de contato, não para a retirada agendada."],
             ["O iPhone é novo? Tem garantia?", "Sim: novo, lacrado, com nota fiscal e garantia do fabricante. Você tem 7 dias corridos do recebimento para desistir da compra (CDC) e cobertura em caso de defeito — veja a Política de troca e devolução no rodapé."],
-            ["O cupom APPLEVERSE10 vale para tudo?", "Vale para todo o catálogo: 5% de desconto sobre o subtotal, aplicado automaticamente no total do pedido."],
+            ["O cupom APPLEVERSE10 vale para tudo?", "Vale para todo o catálogo: 5% OFF sobre o subtotal. Para usar, digite APPLEVERSE10 no campo de cupom e aplique antes de finalizar o pedido."],
           ].map(([q, a]) => (
             <details key={q} className="py-5">
               <summary className="cursor-pointer font-semibold">{q}</summary>
@@ -2516,8 +2535,8 @@ export function App() {
       {/* benefícios no fim da página, antes do rodapé */}
       <section className="mx-auto grid max-w-6xl grid-cols-1 gap-4 px-4 pt-16 sm:grid-cols-2 sm:px-6 lg:grid-cols-4" aria-label="Vantagens da loja">
         {[
-          { icon: <TruckIcon />, title: "Entrega para todo o Brasil", text: `Entrega em 7 a 10 dias úteis após a confirmação do pagamento. PAC grátis em compras a partir de ${BRL(FREE_PAC_THRESHOLD)}, com retirada em Campinas/SP mediante agendamento.` },
-          { icon: <CardIcon />, title: "Até 12x no cartão", text: "Parcele em até 12 vezes ou pague no Pix e no boleto pelo Mercado Pago." },
+          { icon: <TruckIcon />, title: "Entrega para todo o Brasil", text: `Entrega em 7 a 10 dias úteis após a confirmação do pagamento. PAC grátis em compras a partir de ${BRL(FREE_PAC_THRESHOLD)}, com retirada em Campinas/SP mediante agendamento pelo WhatsApp, em qualquer dia e horário combinados.` },
+          { icon: <CardIcon />, title: "Até 12x no cartão", text: "Parcele no cartão em até 12 vezes pelo Mercado Pago ou pague no Pix e no boleto. As condições do parcelamento no cartão pelo Mercado Pago, incluindo juros se houver, são exibidas no pagamento." },
           { icon: <RefreshIcon />, title: "Troca e devolução", text: "7 dias corridos do recebimento para desistir da compra, conforme a política de trocas e devoluções." },
           { icon: <ShieldIcon />, title: "Compra segura", text: "Produtos lacrados, com nota fiscal e garantia Apple, e pagamento processado pelo Mercado Pago." },
         ].map((b) => (
@@ -2713,11 +2732,14 @@ export function App() {
                     <dt>Ou em até 12x no cartão</dt><dd className="price-num">{BRL(total / 12)}/mês</dd>
                   </div>
                 </dl>
+                <p className="mt-1 text-xs leading-relaxed text-[var(--dim)]">
+                  Valor de referência (preço ÷ 12); condições e juros, se houver, são exibidos no pagamento pelo Mercado Pago.
+                </p>
                 <button type="button" className={`${btnPrimary} mt-4 w-full`} onClick={openCheckout}>
                   Finalizar compra
                 </button>
                 <p className="mt-2 text-center text-xs text-[var(--dim)]">
-                  Pagamento pelo Mercado Pago: Pix, cartão ou boleto.
+                  Pagamento pelo Mercado Pago: Pix, cartão em até 12x ou boleto.
                 </p>
               </div>
             )}
@@ -2822,6 +2844,9 @@ export function App() {
                           <div className="price-num text-[28px] font-semibold tracking-tight text-[var(--accent)]">{BRL(unit)}</div>
                           <p className="price-num text-sm text-[var(--dim)]">
                             ou 12x de {BRL(unit / 12)} no cartão · Pix e boleto no Mercado Pago
+                            <span className="block text-xs">
+                              Valor de referência (preço ÷ 12); condições e juros, se houver, são exibidos no pagamento pelo Mercado Pago.
+                            </span>
                           </p>
                         </>
                       ) : (
@@ -3169,7 +3194,7 @@ export function App() {
                   </button>
                   <p className="text-center text-xs leading-relaxed text-[var(--dim)]">
                     Você paga no ambiente do Mercado Pago, com Pix, cartão em até
-                    12x ou boleto. Nenhum dado de cartão passa por esta loja.
+                    12x ou boleto. As condições do parcelamento no cartão pelo Mercado Pago, incluindo juros se houver, são exibidas no pagamento. Nenhum dado de cartão passa por esta loja.
                   </p>
                 </form>
               </>
@@ -3209,8 +3234,8 @@ export function App() {
                       Pagar no Mercado Pago
                     </a>
                     <p className="mx-auto mt-3 max-w-sm text-sm leading-relaxed text-[var(--dim)]">
-                      Pague com Pix, cartão em até 12x ou boleto. O link também
-                      fica em Meus pedidos, caso precise voltar depois.
+                      Pague com Pix, cartão em até 12x ou boleto. As condições do parcelamento no cartão pelo Mercado Pago, incluindo juros se houver, são exibidas no pagamento. O link
+                      também fica em Meus pedidos, caso precise voltar depois.
                     </p>
                   </>
                 )}
