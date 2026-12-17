@@ -80,7 +80,7 @@ const BRL = (v: number) =>
 const BRLCents = (c: number) => BRL(c / 100);
 
 /* Google Ads "Compra" conversion (conta 342-045-5344). The global tag
-   AW-18626422189 is loaded in index.html. The conversion fires ONLY on
+   AW-18626422189 loads only after cookie consent (loadGoogleTags). The conversion fires ONLY on
    the order confirmation page (/pedido/<code>) when the Mercado Pago
    return reports an approved payment (status / collection_status =
    "approved" in the back_url query string) — never at order creation,
@@ -91,23 +91,72 @@ const BRLCents = (c: number) => BRL(c / 100);
    the same order across reloads and revisits. */
 const ADS_CONVERSION_SEND_TO = "AW-18626422189/nYPfCI-djckdEK3L4rFF";
 const GA4_MEASUREMENT_ID = "G-QHWZN58M7J";
-const firedConversions = new Set<string>();
-const firedOrderCreated = new Set<string>();
+/* Consentimento de cookies (LGPD/ANPD): Google Analytics (GA4), Google
+   Tag Manager, tag do Google Ads e Google Avaliações do Consumidor só
+   carregam/disparam depois do aceite no banner de cookies. A escolha
+   fica guardada no localStorage ("accepted"/"rejected") e o banner não
+   reaparece; recusar não afeta a loja nem o checkout. As tags não são
+   mais carregadas no index.html — loadGoogleTags injeta os scripts. */
+const COOKIE_CONSENT_KEY = "av-cookie-consent";
+type CookieConsent = "accepted" | "rejected";
 
-function gtagEvent(name: string, params: Record<string, unknown>) {
+function readCookieConsent(): CookieConsent | null {
+  try {
+    const v = localStorage.getItem(COOKIE_CONSENT_KEY);
+    return v === "accepted" || v === "rejected" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function hasCookieConsent(): boolean {
+  return readCookieConsent() === "accepted";
+}
+
+let googleTagsLoaded = false;
+function loadGoogleTags() {
+  if (googleTagsLoaded || !hasCookieConsent()) return;
+  googleTagsLoaded = true;
   const w = window as unknown as {
     dataLayer?: unknown[];
     gtag?: (...args: unknown[]) => void;
   };
-  if (typeof w.gtag === "function") {
-    w.gtag("event", name, params);
-  } else {
-    w.dataLayer = w.dataLayer ?? [];
-    w.dataLayer.push(["event", name, params]);
+  w.dataLayer = w.dataLayer ?? [];
+  if (typeof w.gtag !== "function") {
+    w.gtag = function () {
+      w.dataLayer?.push(arguments);
+    };
   }
+  w.gtag("js", new Date());
+  w.gtag("config", GA4_MEASUREMENT_ID);
+  w.gtag("config", "AW-18626422189");
+  const addScript = (src: string) => {
+    const s = document.createElement("script");
+    s.async = true;
+    s.src = src;
+    document.head.appendChild(s);
+  };
+  addScript("https://www.googletagmanager.com/gtm.js?id=GTM-PXGQ2B95");
+  addScript(
+    `https://www.googletagmanager.com/gtag/js?id=${GA4_MEASUREMENT_ID}`,
+  );
+}
+
+const firedConversions = new Set<string>();
+const firedOrderCreated = new Set<string>();
+
+function gtagEvent(name: string, params: Record<string, unknown>) {
+  /* Sem aceite de cookies, nenhum evento de analytics/publicidade sai. */
+  if (!hasCookieConsent()) return;
+  loadGoogleTags();
+  const w = window as unknown as {
+    gtag?: (...args: unknown[]) => void;
+  };
+  w.gtag?.("event", name, params);
 }
 
 function trackAdsConversion(order: { code: string; totalCents: number }) {
+  if (!hasCookieConsent()) return;
   if (firedConversions.has(order.code)) return;
   const storageKey = `av-ads-conversion-${order.code}`;
   try {
@@ -142,6 +191,7 @@ function trackAdsConversion(order: { code: string; totalCents: number }) {
    happen. Sent to GA4 as "pedido_criado" (send_to pins it there); it
    never fires the Google Ads conversion, so it cannot drive bidding. */
 function trackOrderCreated(order: { code: string; totalCents: number }) {
+  if (!hasCookieConsent()) return;
   if (firedOrderCreated.has(order.code)) return;
   firedOrderCreated.add(order.code);
   try {
@@ -175,6 +225,7 @@ interface GoogleReviewsOrder {
 }
 
 function triggerGoogleReviewsOptIn(order: GoogleReviewsOrder) {
+  if (!hasCookieConsent()) return;
   if (firedGoogleReviews.has(order.code)) return;
   firedGoogleReviews.add(order.code);
   try {
@@ -507,6 +558,60 @@ const LEGAL_LINKS: Array<[string, string]> = [
   ["politica-de-privacidade", "Política de privacidade"],
 ];
 
+
+/* Banner de cookies: Aceitar e Recusar com o mesmo destaque. Só aparece
+   enquanto não há escolha guardada; as tags do Google só carregam após
+   o aceite (loadGoogleTags). Recusar não muda nada na loja/checkout. */
+function CookieBanner({
+  consent,
+  onChoice,
+}: {
+  consent: CookieConsent | null;
+  onChoice: (choice: CookieConsent) => void;
+}) {
+  if (consent) return null;
+  return (
+    <div
+      role="region"
+      aria-label="Consentimento de cookies"
+      className="fixed inset-x-0 bottom-0 z-[65] px-3 pb-safe sm:px-6"
+    >
+      <div className="mx-auto mb-3 flex max-w-4xl flex-col gap-3 rounded-[24px] bg-white/95 p-4 shadow-[0_16px_48px_rgba(0,0,0,0.18)] ring-1 ring-black/5 backdrop-blur sm:flex-row sm:items-center sm:p-5">
+        <p className="flex-1 text-sm leading-relaxed text-[var(--dim)]">
+          <strong className="text-[var(--text)]">Cookies:</strong> usamos
+          cookies de análise e publicidade (Google Analytics, Google Ads e
+          Google Avaliações do Consumidor) para entender visitas e medir
+          anúncios. Eles só são ativados se você aceitar — recusar não muda
+          nada na loja nem no checkout. Detalhes na{" "}
+          <a
+            className="font-medium text-[var(--text)] underline-offset-4 hover:underline"
+            href="/politica-de-privacidade"
+          >
+            Política de privacidade
+          </a>
+          .
+        </p>
+        <div className="flex shrink-0 gap-2">
+          <button
+            type="button"
+            onClick={() => onChoice("rejected")}
+            className="inline-flex flex-1 items-center justify-center rounded-full border border-[#d2d2d7] bg-white px-6 py-2.5 text-[15px] font-semibold text-[var(--text)] transition hover:bg-[#f5f5f7] sm:flex-none"
+          >
+            Recusar
+          </button>
+          <button
+            type="button"
+            onClick={() => onChoice("accepted")}
+            className={`${btnPrimary} flex-1 px-6 py-2.5 sm:flex-none`}
+          >
+            Aceitar
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function StoreFooter({ wide = false }: { wide?: boolean }) {
   const linkCls =
     "inline-block py-1 font-medium text-[var(--text)] underline-offset-4 hover:underline";
@@ -577,6 +682,8 @@ function StoreFooter({ wide = false }: { wide?: boolean }) {
               >
                 @apple__verse
               </a>
+              <br />
+              Atendimento das 8h às 18h · respondemos em até 5 dias
             </p>
           </div>
         </div>
@@ -711,6 +818,10 @@ function LegalSections() {
           </li>
         </ul>
         <p>
+          O atendimento pelos canais acima é das 8h às 18h e respondemos
+          em até 5 dias.
+        </p>
+        <p>
           Os produtos vendidos são novos, lacrados e acompanhados de nota
           fiscal. O pagamento é processado pelo Mercado Pago (Pix, cartão de
           crédito em até 12x ou boleto), sem que os dados do seu cartão
@@ -738,33 +849,44 @@ function LegalSections() {
             7 dias corridos contados do recebimento do produto
           </strong>
           , sem precisar justificar. Nesse caso, devolvemos o valor total
-          pago, incluindo o frete da compra, e o custo da postagem de retorno
-          é por nossa conta — enviamos as instruções de envio ao confirmar a
+          pago, incluindo o frete da compra, e a postagem de retorno é por
+          nossa conta — enviamos as instruções de envio ao confirmar a
           solicitação.
         </p>
-        <p>Para o arrependimento, o produto precisa voltar:</p>
+        <p>
+          Pedimos apenas que o produto volte com os acessórios e itens que
+          acompanharam a compra. O exercício desse direito não está
+          condicionado à abertura do produto, a sinais de uso, à embalagem
+          ou à apresentação da nota fiscal.
+        </p>
+        <h3 className={legalH3}>Produto com defeito e garantia</h3>
+        <p>Você conta com duas garantias, que valem ao mesmo tempo:</p>
         <ul className={legalUl}>
-          <li>sem sinais de uso, na embalagem original e com o lacre intacto;</li>
-          <li>com todos os acessórios e itens que acompanharam a compra;</li>
-          <li>acompanhado da nota fiscal.</li>
+          <li>
+            <strong className="text-[var(--text)]">
+              Garantia legal de 90 dias
+            </strong>
+            , prevista no Código de Defesa do Consumidor para bem durável,
+            contada do recebimento. Para acioná-la, fale com a loja pelos
+            canais de atendimento abaixo, informando o código do pedido e
+            descrevendo o defeito.
+          </li>
+          <li>
+            <strong className="text-[var(--text)]">
+              Garantia Apple de 1 ano
+            </strong>
+            , do fabricante, acionada pela assistência técnica autorizada
+            ou pelo suporte da Apple, com a nota fiscal da compra. Se
+            precisar, a loja orienta você sobre como acionar.
+          </li>
         </ul>
         <p>
-          Produto aberto, ativado ou com sinais de uso não se enquadra na
-          devolução por arrependimento, sem prejuízo dos seus direitos em
-          caso de defeito (abaixo).
-        </p>
-        <h3 className={legalH3}>Produto com defeito</h3>
-        <p>
-          Se o produto chegar com defeito de fabricação ou apresentar
-          problema de funcionamento, fale com a gente pelos canais abaixo
-          informando o código do pedido e descrevendo o defeito. Você conta
-          com a garantia legal prevista no Código de Defesa do Consumidor e
-          com a garantia do fabricante Apple informada na página do produto.
-          Confirmado o defeito, fazemos a troca por outro produto igual
-          (mesmo modelo e cor, conforme disponibilidade) ou a devolução do
-          valor pago, e o custo do retorno é por nossa conta. Danos por mau
-          uso, queda, contato com líquido ou reparo por terceiros não são
-          cobertos pela garantia.
+          Confirmado o defeito, a loja providencia a troca por outro
+          produto igual (mesmo modelo e cor, conforme disponibilidade), o
+          reparo ou a devolução do valor pago, e o custo do retorno do
+          produto é por nossa conta — enviamos as instruções de postagem.
+          Danos por mau uso, queda, contato com líquido ou reparo por
+          terceiros não são cobertos pela garantia.
         </p>
         <h3 className={legalH3}>Como solicitar</h3>
         <p>
@@ -784,23 +906,26 @@ function LegalSections() {
           >
             {COMPANY.whatsappDisplay}
           </a>
-          , informando o código do pedido (formato AV-…), seu nome e o motivo
-          (arrependimento ou defeito). Respondemos com as instruções de
-          postagem; não envie o produto antes de receber essas instruções.
+          , informando o código do pedido (formato AV-…), seu nome e o
+          motivo (arrependimento ou defeito). O atendimento é das 8h às 18h
+          e respondemos em até 5 dias, com as instruções de postagem; não
+          envie o produto antes de receber essas instruções.
         </p>
         <h3 className={legalH3}>Prazos e estorno</h3>
         <p>
-          Ao recebermos o produto devolvido, fazemos a conferência das
-          condições acima. Estando tudo certo, solicitamos o estorno pelo
-          Mercado Pago, no mesmo meio de pagamento usado na compra: no Pix, o
-          valor volta para a conta de origem; no cartão de crédito, o estorno
-          aparece na fatura conforme o prazo da operadora e do banco emissor;
-          no boleto, o reembolso é feito por transferência para a conta
-          indicada por você. O tempo de processamento do reembolso é de{" "}
-          <strong className="text-[var(--text)]">até 30 dias</strong>. O prazo
-          de crédito depois da solicitação depende do Mercado Pago e da
-          instituição financeira, e avisamos você quando o estorno for
-          solicitado.
+          Solicitamos o estorno{" "}
+          <strong className="text-[var(--text)]">
+            imediatamente após o recebimento e a conferência do produto
+            devolvido
+          </strong>
+          , pelo mesmo meio de pagamento usado na compra, via Mercado Pago:
+          no Pix, o valor volta para a conta de origem; no cartão de
+          crédito, o estorno aparece na fatura conforme o prazo da
+          operadora e do banco emissor; no boleto, o reembolso é feito por
+          transferência para a conta indicada por você. O prazo para o
+          crédito cair é o do Mercado Pago, do banco ou da operadora do
+          cartão, conforme o meio de pagamento — avisamos você assim que o
+          estorno for solicitado.
         </p>
       </LegalSection>
 
@@ -858,8 +983,10 @@ function LegalSections() {
             Política de troca e devolução
           </a>
           , incluindo o direito de arrependimento em 7 dias corridos do
-          recebimento (art. 49 do CDC) e a garantia legal e do fabricante em
-          caso de defeito.
+          recebimento, sem precisar justificar (art. 49 do CDC), a
+          garantia legal de 90 dias para bem durável, acionada com a loja,
+          e a garantia Apple de 1 ano, acionada pela assistência
+          autorizada ou pelo suporte da Apple com a nota fiscal.
         </p>
         <h3 className={legalH3}>Marcas e independência da loja</h3>
         <p>
@@ -880,7 +1007,8 @@ function LegalSections() {
           Estes termos são regidos pela legislação brasileira, incluindo o
           Código de Defesa do Consumidor. Dúvidas ou solicitações podem ser
           enviadas para {COMPANY.email} ou pelo WhatsApp{" "}
-          {COMPANY.whatsappDisplay}.
+          {COMPANY.whatsappDisplay}; o atendimento é das 8h às 18h e
+          respondemos em até 5 dias.
         </p>
       </LegalSection>
 
@@ -892,7 +1020,8 @@ function LegalSections() {
           Esta política explica como a AppleVerse — operada por{" "}
           {COMPANY.legalName}, CNPJ {COMPANY.cnpj}, controladora dos dados —
           trata os seus dados pessoais, conforme a Lei Geral de Proteção de
-          Dados (LGPD, Lei nº 13.709/2018).
+          Dados (LGPD, Lei nº 13.709/2018). Versão vigente desde 16 de
+          dezembro de 2026.
         </p>
         <h3 className={legalH3}>Dados que coletamos</h3>
         <ul className={legalUl}>
@@ -902,59 +1031,140 @@ function LegalSections() {
             compra.
           </li>
           <li>
-            Dados da compra: produtos, valores, código do pedido e status do
-            pagamento retornado pelo Mercado Pago. Não coletamos dados do seu
-            cartão de crédito — o pagamento acontece no ambiente do Mercado
-            Pago.
+            Dados da compra: produtos, valores, código do pedido e status
+            do pagamento retornado pelo Mercado Pago. Não coletamos dados
+            do seu cartão de crédito — o pagamento acontece no ambiente do
+            Mercado Pago.
           </li>
           <li>
-            Dados de navegação: informações técnicas e de uso do site
-            coletadas por ferramentas de análise (como Google Analytics),
-            para entender visitas e melhorar a loja.
+            Dados de atendimento: nome, telefone/WhatsApp, e-mail e o
+            conteúdo das mensagens que você nos envia pelos canais de
+            atendimento.
+          </li>
+          <li>
+            Dados de navegação e cookies: informações técnicas e de uso do
+            site, coletadas por cookies de análise e publicidade apenas
+            com o seu consentimento (veja a seção de cookies abaixo).
           </li>
         </ul>
-        <h3 className={legalH3}>Para que usamos</h3>
+        <h3 className={legalH3}>Finalidades e bases legais</h3>
+        <ul className={legalUl}>
+          <li>
+            <strong className="text-[var(--text)]">
+              Execução de contrato:
+            </strong>{" "}
+            processar o pedido e o pagamento, entregar o produto, atender
+            trocas, devoluções e suporte da compra.
+          </li>
+          <li>
+            <strong className="text-[var(--text)]">
+              Obrigação legal e fiscal:
+            </strong>{" "}
+            emitir nota fiscal, manter registros fiscais e contábeis e
+            atender exigências de autoridades.
+          </li>
+          <li>
+            <strong className="text-[var(--text)]">
+              Legítimo interesse:
+            </strong>{" "}
+            segurança da loja, prevenção a fraudes e melhoria do
+            atendimento, sempre respeitando os seus direitos.
+          </li>
+          <li>
+            <strong className="text-[var(--text)]">Consentimento:</strong>{" "}
+            cookies de análise e publicidade e a pesquisa das Avaliações
+            do Consumidor do Google, somente após o seu aceite.
+          </li>
+        </ul>
+        <p>Não vendemos seus dados pessoais.</p>
+        <h3 className={legalH3}>Cookies e consentimento</h3>
         <p>
-          Usamos seus dados para processar e entregar o pedido, emitir nota
-          fiscal, comunicar o andamento da compra, atender solicitações de
-          troca, devolução e suporte, cumprir obrigações legais e fiscais e
-          melhorar a loja. Não vendemos seus dados pessoais.
+          Usamos cookies essenciais ao funcionamento da loja (como guardar
+          a sacola e a sua escolha sobre cookies) e, apenas com o seu
+          aceite no banner de cookies, cookies de análise e publicidade de
+          terceiros: o{" "}
+          <strong className="text-[var(--text)]">Google Analytics</strong>{" "}
+          (medição de visitas e uso do site), o{" "}
+          <strong className="text-[var(--text)]">Google Ads</strong>{" "}
+          (medição de conversões e publicidade), carregados pelo Google
+          Tag Manager, e o{" "}
+          <strong className="text-[var(--text)]">
+            Google Avaliações do Consumidor
+          </strong>{" "}
+          (pesquisa de satisfação após a compra, exibida na confirmação do
+          pedido). Se você recusar, nenhuma dessas ferramentas é carregada
+          e a loja e o checkout funcionam normalmente. A sua escolha fica
+          guardada no seu navegador. Para revogar o consentimento, limpe
+          os cookies e dados do navegador (o banner volta a aparecer) ou
+          fale com a gente pelo canal de privacidade abaixo.
         </p>
         <h3 className={legalH3}>Com quem compartilhamos</h3>
         <p>
-          Compartilhamos apenas o necessário com quem viabiliza a compra: o
-          Mercado Pago (processamento do pagamento), os Correios ou a
-          transportadora (entrega) e os serviços de análise de navegação
-          citados acima. Cada um trata os dados conforme a própria política
-          de privacidade.
+          Compartilhamos apenas o necessário com quem viabiliza a compra:
+          o Mercado Pago (processamento do pagamento), os Correios ou a
+          transportadora (entrega), o Google (Analytics, Ads, Avaliações
+          do Consumidor e Tag Manager, nos termos da seção de cookies) e
+          prestadores de hospedagem e tecnologia que mantêm a loja no ar.
+          Cada um trata os dados conforme a própria política de
+          privacidade.
         </p>
-        <h3 className={legalH3}>Armazenamento e segurança</h3>
+        <h3 className={legalH3}>Transferência internacional</h3>
         <p>
-          Guardamos os dados do pedido pelo tempo necessário para cumprir a
-          compra e as obrigações legais e fiscais aplicáveis, com medidas
-          razoáveis de segurança para protegê-los contra acesso não
-          autorizado.
+          O Google e o Mercado Pago podem processar e armazenar dados fora
+          do Brasil, nos países onde mantêm sua infraestrutura, conforme
+          as políticas deles e as salvaguardas previstas na LGPD.
+        </p>
+        <h3 className={legalH3}>Por quanto tempo guardamos</h3>
+        <ul className={legalUl}>
+          <li>
+            Pedidos e notas fiscais: pelos prazos exigidos pela legislação
+            fiscal e de defesa do consumidor.
+          </li>
+          <li>
+            Atendimento (WhatsApp e e-mail): pelo tempo necessário para
+            resolver a solicitação e cumprir obrigações legais.
+          </li>
+          <li>
+            Cookies e consentimento: até expirarem, você revogar o aceite
+            ou limpar os dados do navegador.
+          </li>
+        </ul>
+        <p>
+          Passados esses prazos, os dados são eliminados ou anonimizados,
+          salvo quando a lei exigir a guarda por mais tempo.
+        </p>
+        <h3 className={legalH3}>Segurança e menores</h3>
+        <p>
+          Adotamos medidas técnicas e organizacionais razoáveis para
+          proteger os dados contra acesso não autorizado, com acesso
+          restrito às informações dos pedidos. A loja é destinada a
+          pessoas maiores de 18 anos e capazes de contratar; não coletamos
+          intencionalmente dados de menores — se isso acontecer, o
+          responsável pode pedir a exclusão pelo canal abaixo.
         </p>
         <h3 className={legalH3}>Seus direitos (LGPD)</h3>
         <p>
           Você pode solicitar a confirmação do tratamento, o acesso, a
-          correção, a anonimização, a portabilidade ou a exclusão dos seus
-          dados pessoais, bem como informações sobre compartilhamentos,
-          conforme o artigo 18 da LGPD. Para exercer esses direitos ou tirar
-          dúvidas sobre privacidade, fale com a gente pelo e-mail{" "}
+          correção, a anonimização, o bloqueio ou a eliminação de dados
+          desnecessários ou excessivos, a portabilidade, a eliminação dos
+          dados tratados com consentimento, informações sobre
+          compartilhamentos e sobre a possibilidade de não consentir e
+          suas consequências, a revogação do consentimento e a oposição a
+          tratamento em descumprimento da LGPD, conforme o artigo 18 da
+          LGPD. O canal de privacidade é o e-mail{" "}
           <a
             className="font-medium text-[var(--text)] underline-offset-4 hover:underline"
             href={`mailto:${COMPANY.email}`}
           >
             {COMPANY.email}
           </a>
-          .
+          ; o atendimento é das 8h às 18h e respondemos em até 5 dias.
         </p>
         <p>
           Podemos atualizar esta política; a versão válida é a publicada
-          nesta página.
+          nesta página, com a data de vigência indicada no início.
         </p>
-        </LegalSection>
+      </LegalSection>
       </div>
     </section>
   );
@@ -979,6 +1189,17 @@ export function App() {
       );
     } catch { /* ignore */ }
   }, [orderCredentials]);
+  const [cookieConsent, setCookieConsent] =
+    useState<CookieConsent | null>(() => readCookieConsent());
+  useEffect(() => {
+    if (cookieConsent === "accepted") loadGoogleTags();
+  }, [cookieConsent]);
+  const chooseCookieConsent = (choice: CookieConsent) => {
+    try {
+      localStorage.setItem(COOKIE_CONSENT_KEY, choice);
+    } catch { /* ignore */ }
+    setCookieConsent(choice);
+  };
   const [confirmationRoute, setConfirmationRoute] = useState(() =>
     parseConfirmationRoute(),
   );
@@ -1051,7 +1272,7 @@ export function App() {
   }, [confirmationRoute, orderCredentials]);
   useEffect(() => {
     if (confirmationOrder) triggerGoogleReviewsOptIn(confirmationOrder);
-  }, [confirmationOrder]);
+  }, [confirmationOrder, cookieConsent]);
   /* Google Ads conversion: only on the confirmation page when the
      Mercado Pago return says the payment was approved, for that exact
      order, with the server-side total. trackAdsConversion dedupes per
@@ -1064,7 +1285,7 @@ export function App() {
     ) {
       trackAdsConversion(confirmationOrder);
     }
-  }, [confirmationRoute, confirmationOrder]);
+  }, [confirmationRoute, confirmationOrder, cookieConsent]);
   const retryConfirmation = (code: string) => {
     void (async () => {
       setConfirmationRetryPending(true);
@@ -1491,7 +1712,8 @@ export function App() {
     return (
       <div className="min-h-dvh bg-[var(--bg)] text-[var(--text)]">
         <div className="border-b border-black/5 bg-white px-4 py-2.5 text-center text-[13px] font-medium tracking-wide text-[var(--accent)]">
-          Confirmação do pedido · AppleVerse
+          Confirmação do pedido · AppleVerse · {COMPANY.legalName} · CNPJ{" "}
+          {COMPANY.cnpj}
         </div>
         <header className="border-b border-black/5 bg-white/80 backdrop-blur-xl backdrop-saturate-150">
           <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-3">
@@ -1766,6 +1988,7 @@ export function App() {
         </main>
 
         <StoreFooter />
+        <CookieBanner consent={cookieConsent} onChoice={chooseCookieConsent} />
       </div>
     );
   }
@@ -1775,6 +1998,16 @@ export function App() {
       <div className="border-b border-black/5 bg-[#faf0f2] px-4 py-2 text-center text-[13px] font-medium tracking-wide text-[var(--accent)]">
         Cupom {COUPON_CODE}: <span className="font-semibold">5% OFF</span> · PAC grátis a partir de {BRL(FREE_PAC_THRESHOLD)} ·
         Pagamento pelo Mercado Pago
+      </div>
+      <div className="border-b border-black/5 bg-white px-4 py-1.5 text-center text-xs leading-relaxed text-[var(--dim)]">
+        {COMPANY.legalName} · CNPJ {COMPANY.cnpj} ·{" "}
+        <a
+          className="font-medium text-[var(--text)] underline-offset-4 hover:underline"
+          href={`mailto:${COMPANY.email}`}
+        >
+          {COMPANY.email}
+        </a>{" "}
+        · WhatsApp {COMPANY.whatsappDisplay}
       </div>
 
       <header className="sticky top-0 z-40 border-b border-black/5 bg-white/80 backdrop-blur-xl backdrop-saturate-150">
@@ -1879,11 +2112,10 @@ export function App() {
                     {BRL(priceOf(heroProduct))}
                   </p>
                   <p className="mt-2 text-[15px] text-[var(--dim)]">
-                    ou 12x de {BRL(priceOf(heroProduct) / 12)} no cartão ·
-                    cupom {COUPON_CODE} com 5% OFF
+                    em até 12x no cartão · cupom {COUPON_CODE} com 5% OFF
                   </p>
                   <p className="mt-1 text-xs text-[var(--dim)]">
-                    Valor de referência (preço ÷ 12); condições e juros, se houver, são exibidos no pagamento pelo Mercado Pago.
+                    Condições e juros, se houver, são exibidos no pagamento pelo Mercado Pago.
                   </p>
                 </div>
               )}
@@ -2045,7 +2277,7 @@ export function App() {
                     {BRL(price)}
                   </div>
                   <p className="price-num text-sm text-[var(--dim)]">
-                    ou 12x de {BRL(price / 12)} no cartão
+                    em até 12x no cartão
                     <span className="block text-xs">
                       pelo Mercado Pago; condições/juros, se houver, no pagamento
                     </span>
@@ -2317,7 +2549,7 @@ export function App() {
                           {BRL(price)}
                         </div>
                         <p className="price-num text-sm text-[var(--dim)]">
-                          ou 12x de {BRL(price / 12)} no cartão
+                          em até 12x no cartão
                           <span className="block text-xs">
                             pelo Mercado Pago; condições/juros, se houver, no pagamento
                           </span>
@@ -2521,7 +2753,7 @@ export function App() {
             ["Como funciona o pagamento?", "Ao finalizar o pedido, geramos um link de pagamento do Mercado Pago. Lá você paga com Pix, cartão de crédito em até 12x ou boleto, sem informar dados do cartão nesta loja. As condições do parcelamento no cartão pelo Mercado Pago, incluindo juros se houver, são exibidas no pagamento."],
             ["Qual o prazo de entrega?", "O prazo total é de 7 a 10 dias úteis, contado da confirmação do pagamento e já incluindo até 3 dias úteis de compra/preparação do produto mais o transporte. A estimativa exata depende do seu CEP e da opção escolhida (PAC, SEDEX ou Expresso na Grande São Paulo) — use a calculadora de entrega acima para ver prazos e valores."],
             ["Vocês têm retirada?", "Sim: retirada em Campinas/SP com agendamento pelo WhatsApp (19) 3195-1955 — combinamos qualquer dia e horário com você. O horário de atendimento (8h às 18h) vale para os canais de contato, não para a retirada agendada."],
-            ["O iPhone é novo? Tem garantia?", "Sim: novo, lacrado, com nota fiscal e garantia do fabricante. Você tem 7 dias corridos do recebimento para desistir da compra (CDC) e cobertura em caso de defeito — veja a Política de troca e devolução no rodapé."],
+            ["O iPhone é novo? Tem garantia?", "Sim: novo, lacrado, com nota fiscal, garantia legal de 90 dias (CDC) e garantia Apple de 1 ano. Você tem 7 dias corridos do recebimento para desistir da compra, sem precisar justificar (CDC) — veja a Política de troca e devolução no rodapé."],
             ["O cupom APPLEVERSE10 vale para tudo?", "Vale para todo o catálogo: 5% OFF sobre o subtotal. Para usar, digite APPLEVERSE10 no campo de cupom e aplique antes de finalizar o pedido."],
           ].map(([q, a]) => (
             <details key={q} className="py-5">
@@ -2538,7 +2770,7 @@ export function App() {
           { icon: <TruckIcon />, title: "Entrega para todo o Brasil", text: `Entrega em 7 a 10 dias úteis após a confirmação do pagamento. PAC grátis em compras a partir de ${BRL(FREE_PAC_THRESHOLD)}, com retirada em Campinas/SP mediante agendamento pelo WhatsApp, em qualquer dia e horário combinados.` },
           { icon: <CardIcon />, title: "Até 12x no cartão", text: "Parcele no cartão em até 12 vezes pelo Mercado Pago ou pague no Pix e no boleto. As condições do parcelamento no cartão pelo Mercado Pago, incluindo juros se houver, são exibidas no pagamento." },
           { icon: <RefreshIcon />, title: "Troca e devolução", text: "7 dias corridos do recebimento para desistir da compra, conforme a política de trocas e devoluções." },
-          { icon: <ShieldIcon />, title: "Compra segura", text: "Produtos lacrados, com nota fiscal e garantia Apple, e pagamento processado pelo Mercado Pago." },
+          { icon: <ShieldIcon />, title: "Compra segura", text: "Produtos lacrados, com nota fiscal, garantia legal de 90 dias e garantia Apple de 1 ano; pagamento pelo Mercado Pago." },
         ].map((b) => (
           <div key={b.title} className="av-card p-6">
             <span className="grid h-11 w-11 place-items-center rounded-full bg-[#faf0f2] text-[var(--accent)]">{b.icon}</span>
@@ -2728,12 +2960,9 @@ export function App() {
                   <div className="flex justify-between text-lg font-semibold">
                     <dt>Total</dt><dd className="price-num">{BRL(total)}</dd>
                   </div>
-                  <div className="flex justify-between text-sm text-[var(--dim)]">
-                    <dt>Ou em até 12x no cartão</dt><dd className="price-num">{BRL(total / 12)}/mês</dd>
-                  </div>
                 </dl>
                 <p className="mt-1 text-xs leading-relaxed text-[var(--dim)]">
-                  Valor de referência (preço ÷ 12); condições e juros, se houver, são exibidos no pagamento pelo Mercado Pago.
+                  Pagamento em até 12x no cartão pelo Mercado Pago; condições e juros, se houver, são exibidos no pagamento.
                 </p>
                 <button type="button" className={`${btnPrimary} mt-4 w-full`} onClick={openCheckout}>
                   Finalizar compra
@@ -2843,10 +3072,27 @@ export function App() {
                         <>
                           <div className="price-num text-[28px] font-semibold tracking-tight text-[var(--accent)]">{BRL(unit)}</div>
                           <p className="price-num text-sm text-[var(--dim)]">
-                            ou 12x de {BRL(unit / 12)} no cartão · Pix e boleto no Mercado Pago
+                            em até 12x no cartão · Pix e boleto no Mercado Pago
                             <span className="block text-xs">
-                              Valor de referência (preço ÷ 12); condições e juros, se houver, são exibidos no pagamento pelo Mercado Pago.
+                              Condições e juros, se houver, são exibidos no pagamento pelo Mercado Pago.
                             </span>
+                          </p>
+                          <p className="mt-2 text-sm leading-relaxed text-[var(--dim)]">
+                            Garantia legal de 90 dias (CDC), além da garantia
+                            Apple de 1 ano acionada pela assistência
+                            autorizada ou pelo suporte da Apple com a nota
+                            fiscal. Defeito confirmado: troca, reparo ou
+                            devolução do valor, com retorno por conta da
+                            loja — veja a{" "}
+                            <a
+                              className="font-medium text-[var(--text)] underline-offset-4 hover:underline"
+                              href="/trocas-e-devolucoes"
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              política de troca e devolução
+                            </a>
+                            .
                           </p>
                         </>
                       ) : (
@@ -3192,6 +3438,31 @@ export function App() {
                       "Confirmar e gerar pagamento no Mercado Pago"
                     )}
                   </button>
+                  <p className="text-center text-sm leading-relaxed text-[var(--dim)]">
+                    Ao finalizar a compra, você concorda com os{" "}
+                    <a
+                      className="font-medium text-[var(--text)] underline-offset-4 hover:underline"
+                      href="/termos-de-uso"
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Termos de uso
+                    </a>{" "}
+                    e a{" "}
+                    <a
+                      className="font-medium text-[var(--text)] underline-offset-4 hover:underline"
+                      href="/politica-de-privacidade"
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Política de privacidade
+                    </a>
+                    .
+                  </p>
+                  <p className="text-center text-xs leading-relaxed text-[var(--dim)]">
+                    {COMPANY.legalName} · CNPJ {COMPANY.cnpj} ·{" "}
+                    {COMPANY.email}
+                  </p>
                   <p className="text-center text-xs leading-relaxed text-[var(--dim)]">
                     Você paga no ambiente do Mercado Pago, com Pix, cartão em até
                     12x ou boleto. As condições do parcelamento no cartão pelo Mercado Pago, incluindo juros se houver, são exibidas no pagamento. Nenhum dado de cartão passa por esta loja.
@@ -3325,6 +3596,7 @@ export function App() {
           {toast}
         </div>
       )}
+      <CookieBanner consent={cookieConsent} onChoice={chooseCookieConsent} />
     </div>
   );
 }
