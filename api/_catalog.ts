@@ -186,9 +186,9 @@ export const PRODUCTS: Product[] = [
   M("macbook-air-m3-13-8-512", "MacBook Air 13\" M3 · 8 GB + 512 GB", "Tela de 13 pol.", "Apple M3", "8 GB + 512 GB", 10190, ["starlight", "spaceGray"]),
   M("macbook-air-m3-15-8-256", "MacBook Air 15\" M3 · 8 GB + 256 GB", "Tela de 15 pol.", "Apple M3", "8 GB + 256 GB", 8990, ["starlight", "spaceGray", "silver", "midnight"]),
   M("macbook-air-m3-13-8-256", "MacBook Air 13\" M3 · 8 GB + 256 GB", "Tela de 13 pol.", "Apple M3", "8 GB + 256 GB", 7990, ["starlight", "spaceGray", "silver", "midnight"]),
-  M("macbook-air-m2-13-8-256", "MacBook Air 13\" M2 · 8 GB + 256 GB (A2941)", "Tela de 13 pol.", "Apple M2", "8 GB + 256 GB", 7590, ["starlight", "spaceGray", "silver"]),
-  M("macbook-air-m1-13-8-256", "MacBook Air 13\" M1 · 8 GB + 256 GB (A2681)", "Tela de 13 pol.", "Apple M1", "8 GB + 256 GB", 6390, ["gray", "gold"]),
-  M("mac-mini-m2-8-512", "Mac mini M2 · 8 GB + 512 GB (A2348)", "Desktop compacto", "Apple M2", "8 GB + 512 GB", 6490, ["silver"]),
+  M("macbook-air-m2-13-8-256", "MacBook Air 13\" M2 · 8 GB + 256 GB (A2681)", "Tela de 13 pol.", "Apple M2", "8 GB + 256 GB", 7590, ["starlight", "spaceGray", "silver"]),
+  M("macbook-air-m1-13-8-256", "MacBook Air 13\" M1 · 8 GB + 256 GB (A2337)", "Tela de 13 pol.", "Apple M1", "8 GB + 256 GB", 6390, ["gray", "gold"]),
+  M("mac-mini-m2-8-512", "Mac mini M2 · 8 GB + 512 GB (A2686)", "Desktop compacto", "Apple M2", "8 GB + 512 GB", 6490, ["silver"]),
   M("mac-mini-m2-8-256", "Mac mini M2 · 8 GB + 256 GB", "Desktop compacto", "Apple M2", "8 GB + 256 GB", 5690, ["silver"]),
 ];
 
