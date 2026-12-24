@@ -1,7 +1,7 @@
 # AppleVerse — loja pública (Vercel + appleverse.com.br)
 
 Versão completa e independente da loja para rodar fora do Muse, no seu
-domínio **appleverse.com.br**: os mesmos 31 produtos (11 iPhones, 8 Apple
+domínio **appleverse.com.br**: os mesmos 30 produtos (11 iPhones, 7 Apple
 Watches e 12 Macs), as mesmas fotos por cor, sacola, calculadora de entrega
 por CEP, cupom APPLEVERSE10, pedidos salvos e checkout do **Mercado Pago
 Checkout Pro em produção** (Pix, cartão em até 12x ou boleto).
@@ -14,13 +14,41 @@ Checkout Pro em produção** (Pix, cartão em até 12x ou boleto).
 | Parte | Onde roda |
 |---|---|
 | Vitrine, sacola e checkout (React + Vite) | Vercel (site estático) |
-| Pedidos, preços e link de pagamento (`/api/*`) | Funções serverless da Vercel |
-| Pedidos e preços ajustados | Postgres (Neon, plano gratuito) |
+| Pedidos e link de pagamento (`/api/*`) | Funções serverless da Vercel |
+| Pedidos | Postgres (Neon, plano gratuito) |
 | Pagamento | Mercado Pago Checkout Pro — o Access Token fica **só** na variável de ambiente `MERCADO_PAGO_ACCESS_TOKEN`, nunca no código |
 
 O servidor recalcula todos os preços a partir do catálogo (`src/catalog.ts`
 e `api/_catalog.ts` — mantenha os dois iguais) antes de criar o pedido: o
 navegador do cliente nunca define o valor cobrado.
+
+**Preço só pelo catálogo (desde 24/12/2026):** o antigo ajuste de preço
+pela vitrine (`price_overrides`) foi desativado para a loja, as páginas
+estáticas `/produto/<id>` e o feed do Merchant Center nunca mostrarem
+preços diferentes. `GET /api/store` retorna sempre vazio e
+`POST /api/store/set-price` responde desativado (com limite de
+tentativas por IP); nenhuma chave de administrador é necessária — se a
+variável `LOJA_ADMIN_KEY` ainda existir na Vercel, ela pode ser apagada.
+Para mudar um preço: edite o catálogo (as duas cópias), regenere as
+páginas estáticas e o feed, e faça um novo deploy.
+
+**Retirada em Campinas:** o checkout oferece "Retirada em Campinas
+(agendar pelo WhatsApp)" com frete R$ 0, validada no servidor como as
+demais opções e sem exigir endereço de entrega (só nome, e-mail e
+telefone/WhatsApp). Depois que o pagamento é aprovado, o dia e o
+horário são agendados pelo WhatsApp da loja.
+
+**Confirmação do pedido:** não há e-mail automático de confirmação. Na
+página de confirmação e em "Meus pedidos" há botões para o cliente
+enviar o código e o link pessoal do pedido para o próprio WhatsApp ou
+e-mail e reabrir em outro aparelho; sem o link, a recuperação é pelo
+WhatsApp/e-mail da loja informando o código e os dados da compra.
+
+**Segurança:** `vercel.json` envia uma Content-Security-Policy
+compatível com GTM/GA4/Google Ads/Google Avaliações do Consumidor
+(tags só após o aceite de cookies), Mercado Pago, Instagram e WhatsApp.
+Nenhuma chave de administrador é guardada no navegador (a antiga
+`av-admin-key` é removida do `localStorage` ao carregar).
 
 ## Passo a passo do deploy
 
@@ -42,13 +70,13 @@ já bloqueia).
 3. Antes do primeiro deploy, crie o banco e as variáveis (passos 3 e 4);
    depois clique em **Deploy**.
 
-### 3. Crie o banco de dados (pedidos e preços)
+### 3. Crie o banco de dados (pedidos)
 
 1. No projeto da Vercel: **Storage → Create Database → Neon (Postgres)**.
 2. Aceite o plano gratuito e conclua: a Vercel cria a variável
    `DATABASE_URL` automaticamente no projeto.
-3. As tabelas `orders` e `price_overrides` são criadas sozinhas no primeiro
-   pedido — você não roda nenhum SQL.
+3. A tabela `orders` é criada sozinha no primeiro pedido — você não roda
+   nenhum SQL.
 
 ### 4. Configure as variáveis de ambiente
 
@@ -58,7 +86,6 @@ Em **Settings → Environment Variables**, crie (ambiente **Production**):
 |---|---|
 | `MERCADO_PAGO_ACCESS_TOKEN` | Access Token de **produção** da sua conta Mercado Pago |
 | `DATABASE_URL` | Preenchida pela integração do Neon (passo 3) |
-| `LOJA_ADMIN_KEY` | Uma chave longa inventada por você — protege o ajuste de preços |
 | `SITE_URL` | `https://appleverse.com.br` |
 
 Onde pegar o Access Token de produção: entre no Mercado Pago →
@@ -122,13 +149,12 @@ temporariamente a variável pela credencial de **teste** num deploy de
 - **Pedidos**: ficam salvos no banco; o cliente acompanha os dele em
   "Meus pedidos" no próprio navegador, e cada pagamento aparece no seu
   painel do Mercado Pago com o código do pedido.
-- **Ajustar um preço**: abra o produto na loja, expanda **Ajustar preço da
-  loja**, informe a sua `LOJA_ADMIN_KEY` e o novo preço. Vale na hora, para
-  a vitrine e para o checkout, sem novo deploy. Sem a chave, ninguém altera
-  preço nenhum.
-- **Mudar o catálogo** (produto novo, cor nova, preço de tabela): edite
-  `src/catalog.ts` **e** `api/_catalog.ts` (são cópias gêmeas) e faça um
-  novo deploy — a Vercel publica sozinha a cada push na branch principal.
+- **Mudar um preço ou o catálogo** (produto novo, cor nova, preço): edite
+  `src/catalog.ts` **e** `api/_catalog.ts` (são cópias gêmeas), regenere as
+  páginas estáticas `public/produto/*.html` e o feed do Merchant Center
+  com os mesmos valores, e faça um novo deploy — a Vercel publica sozinha
+  a cada push na branch principal. Não existe mais ajuste de preço pela
+  vitrine, justamente para esses preços nunca divergirem.
 - **Problemas**: erros de deploy e das funções aparecem em
   **Deployments → (deploy) → Functions / Build Logs** no painel da Vercel.
 

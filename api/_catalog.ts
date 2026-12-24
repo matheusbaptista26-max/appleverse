@@ -2,8 +2,12 @@
 // colors and prices the owner listed; main prices are the owner's
 // suggested sale prices (sealed iPhones with Apple warranty). Shared by
 // the client (display) and the server (price validation at checkout;
-// client-sent prices are never trusted). The owner can override a SKU's
-// main price in the UI (stored in price_overrides).
+// client-sent prices are never trusted). Since 2026-12-24 the catalog is
+// the ONLY price source: the old in-storefront price adjustment
+// (price_overrides) is disabled so the storefront, the static
+// /produto/<id> pages and the Merchant Center feed can never diverge.
+// Changing a price means editing this catalog (all copies), regenerating
+// the static pages/feed and republishing.
 // Prices updated 2026-12-17 (owner-approved: at least R$ 500 margin
 // after the 5% coupon); Apple Watch Ultra 2 49 mm (2024) removed —
 // catalog now has 30 products (11 iPhone, 7 Watch, 12 Mac).
@@ -195,6 +199,41 @@ export const PRODUCTS: Product[] = [
 export const productById = (id: string): Product | undefined =>
   PRODUCTS.find((p) => p.id === id);
 
+/**
+ * "Especificações confirmadas" for the product detail: only data already
+ * confirmed in this catalog/site (screen/chip/storage or size/config,
+ * colors, model code when it is part of the catalog name, new/sealed,
+ * Apple 1-year warranty, legal warranty and nota fiscal). Nothing here
+ * states connectivity, box contents, strap, ports, keyboard, weight or
+ * SIM — those were never confirmed with the supplier and must not be
+ * invented.
+ */
+export function confirmedSpecs(p: Product): Array<[string, string]> {
+  const specs: Array<[string, string]> = [];
+  const modelCode = p.name.match(/\((A\d{4})\)/)?.[1];
+  if (p.category === "watch") {
+    specs.push(["Modelo", p.chip]);
+    specs.push(["Tamanho da caixa", p.screen]);
+  } else if (p.category === "mac") {
+    specs.push([p.id.startsWith("mac-mini") ? "Formato" : "Tela", p.screen]);
+    specs.push(["Chip", p.chip]);
+    specs.push(["Memória e armazenamento", p.storage[0]?.[0] ?? ""]);
+  } else {
+    specs.push(["Tela", p.screen]);
+    specs.push(["Chip", p.chip]);
+    specs.push(["Armazenamento", p.storage[0]?.[0] ?? ""]);
+  }
+  if (modelCode) specs.push(["Código do modelo", modelCode]);
+  specs.push(["Cores disponíveis", p.colors.map((c) => c.name).join(", ")]);
+  specs.push(["Condição", "Produto novo e lacrado"]);
+  specs.push([
+    "Garantia",
+    "Garantia Apple de 1 ano e garantia legal de 90 dias (CDC)",
+  ]);
+  specs.push(["Nota fiscal", "Com nota fiscal"]);
+  return specs;
+}
+
 export const COUPON_CODE = "APPLEVERSE10";
 export const COUPON_RATE = 0.05;
 /** PAC is free when the discounted subtotal reaches this (BRL). */
@@ -203,7 +242,7 @@ export const FREE_PAC_THRESHOLD = 4999;
 /* ---------- delivery calculator ---------- */
 
 export interface ShipOption {
-  id: "pac" | "sedex" | "expresso";
+  id: "pac" | "sedex" | "expresso" | "retirada";
   name: string;
   days: string;
   /** BRL */
@@ -214,6 +253,27 @@ export interface ShipInfo {
   cep: string;
   region: string;
   opts: ShipOption[];
+}
+
+/**
+ * Pickup in Campinas: a real checkout option with R$ 0 freight, validated
+ * on the server like the delivery options. It needs no delivery address —
+ * only the customer's contact/identification data — and the day/time are
+ * scheduled over WhatsApp after the payment is approved.
+ */
+export const PICKUP_OPTION: ShipOption = {
+  id: "retirada",
+  name: "Retirada em Campinas (agendar pelo WhatsApp)",
+  days: "Agendar pelo WhatsApp após o pagamento aprovado",
+  price: 0,
+};
+
+/** Stored shipping label for a pickup order (clear in Meus pedidos). */
+export const PICKUP_SHIPPING_LABEL =
+  "Retirada em Campinas (agendar pelo WhatsApp) · Frete R$ 0";
+
+export function isPickupShippingLabel(label: string): boolean {
+  return label.startsWith("Retirada em Campinas");
 }
 
 // first CEP digit -> [region, PAC price, PAC days, SEDEX price, SEDEX days]
@@ -260,6 +320,7 @@ export function shippingCharge(
   option: ShipOption,
   discountedSubtotal: number,
 ): number {
+  if (option.id === "retirada") return 0;
   if (option.id === "pac" && discountedSubtotal >= FREE_PAC_THRESHOLD) return 0;
   return option.price;
 }
@@ -300,7 +361,14 @@ export function estimatedDeliveryDate(
   createdAt: Date,
   shippingLabel: string,
 ): string {
-  const d = addBusinessDays(createdAt, maxBusinessDays(shippingLabel));
+  /* Pickup has no transport prazo to promise: the scheduling happens
+     over WhatsApp after payment approval. The date still feeds the
+     Google Customer Reviews opt-in, so it uses the store's maximum
+     prazo (10 business days) as a conservative estimate. */
+  const days = isPickupShippingLabel(shippingLabel)
+    ? 10
+    : maxBusinessDays(shippingLabel);
+  const d = addBusinessDays(createdAt, days);
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");

@@ -4,8 +4,11 @@ import {
   COUPON_CODE,
   COUPON_RATE,
   FREE_PAC_THRESHOLD,
+  PICKUP_OPTION,
   PRODUCTS,
   calcShipping,
+  confirmedSpecs,
+  isPickupShippingLabel,
   productById,
   shippingCharge,
   type Product,
@@ -781,8 +784,9 @@ function LegalSections() {
           pelos canais abaixo e os pedidos
           são enviados pelos Correios ou transportadora, conforme a opção de
           entrega escolhida no fechamento da compra. Também oferecemos
-          retirada em Campinas/SP com agendamento pelo WhatsApp: combinamos
-          qualquer dia e horário com você.
+          retirada em Campinas/SP, escolhida no fechamento da compra com
+          frete R$ 0: depois que o pagamento for aprovado, agendamos
+          qualquer dia e horário com você pelo WhatsApp.
         </p>
         <ul className={legalUl}>
           <li>
@@ -967,10 +971,13 @@ function LegalSections() {
           confirmação do pedido.
         </p>
         <p>
-          Também oferecemos retirada em Campinas/SP com agendamento pelo
-          WhatsApp ({COMPANY.whatsappDisplay}): combinamos qualquer dia e
-          horário com você. O horário de atendimento (8h às 18h) vale para
-          os canais de contato, não para a retirada agendada.
+          Também oferecemos retirada em Campinas/SP: escolha a opção
+          "Retirada em Campinas (agendar pelo WhatsApp)" no fechamento da
+          compra, com frete R$ 0 e sem precisar informar endereço de
+          entrega. Depois que o pagamento for aprovado, agendamos qualquer
+          dia e horário com você pelo WhatsApp ({COMPANY.whatsappDisplay}).
+          O horário de atendimento (8h às 18h) vale para os canais de
+          contato, não para a retirada agendada.
         </p>
         <h3 className={legalH3}>Trocas, devoluções e garantia</h3>
         <p>
@@ -1178,6 +1185,14 @@ interface OrderCredential {
 }
 
 export function App() {
+  /* Audit M3: the old admin key must never persist in the browser.
+     Price adjustment through the storefront is disabled (audit M4), so
+     any legacy copy is removed on load and nothing reads or writes it. */
+  useEffect(() => {
+    try {
+      localStorage.removeItem("av-admin-key");
+    } catch { /* ignore */ }
+  }, []);
   const [orderCredentials, setOrderCredentials] = useState<OrderCredential[]>(
     () => load("av-order-credentials", []),
   );
@@ -1307,21 +1322,10 @@ export function App() {
       }
     })();
   };
-  const [storeOverrides, setStoreOverrides] = useState<
-    { productId: string; priceCents: number }[]
-  >([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(true);
   const [currentOrder, setCurrentOrder] = useState<Order | null>(null);
 
-  const refreshStore = async () => {
-    try {
-      const data = await api.getStore();
-      setStoreOverrides(data.priceOverrides);
-    } catch {
-      /* catalog prices stay in effect */
-    }
-  };
   const refreshOrders = async (creds: OrderCredential[]) => {
     try {
       const data = await api.listOrders({ limit: 20, credentials: creds });
@@ -1346,9 +1350,6 @@ export function App() {
   };
 
   useEffect(() => {
-    void refreshStore();
-  }, []);
-  useEffect(() => {
     void refreshOrders(orderCredentials);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orderCredentials]);
@@ -1359,15 +1360,9 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orders, orderCredentials]);
 
-  const overrides = useMemo(
-    () =>
-      new Map(storeOverrides.map((o) => [o.productId, o.priceCents])),
-    [storeOverrides],
-  );
-  const priceOf = (p: Product) => {
-    const cents = overrides.get(p.id);
-    return cents !== undefined ? cents / 100 : p.price;
-  };
+  /* Catalog is the only price source (audit M4): no storefront price
+     adjustment, so vitrine, static pages and feed never diverge. */
+  const priceOf = (p: Product) => p.price;
   const unitFor = (p: Product, storage: string) => {
     const tier = p.storage.find(([label]) => label === storage);
     return priceOf(p) + (tier ? tier[1] : 0);
@@ -1401,8 +1396,6 @@ export function App() {
   const [detailCep, setDetailCep] = useState("");
   const [detailShip, setDetailShip] = useState<ShipInfo | null>(null);
   const [detailShipError, setDetailShipError] = useState("");
-  const [priceEdit, setPriceEdit] = useState("");
-  const [priceMsg, setPriceMsg] = useState("");
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [checkoutStep, setCheckoutStep] = useState<"form" | "paying">("form");
   const [orderCode, setOrderCode] = useState<string | null>(null);
@@ -1508,27 +1501,6 @@ export function App() {
       })();
     },
   };
-  const [savingPrice, setSavingPrice] = useState(false);
-  const setPrice = {
-    isPending: savingPrice,
-    mutate: (args: { productId: string; priceCents: number | null }) => {
-      void (async () => {
-        setSavingPrice(true);
-        try {
-          await api.setPrice(args);
-          setPriceMsg("Preço atualizado.");
-          void refreshStore();
-        } catch (e) {
-          setPriceMsg(
-            e instanceof Error ? e.message : "Não foi possível salvar.",
-          );
-        } finally {
-          setSavingPrice(false);
-        }
-      })();
-    },
-  };
-
   const cartCount = cart.reduce((s, i) => s + i.qty, 0);
   const cartUnit = (item: CartItem) => {
     const p = productById(item.productId);
@@ -1536,12 +1508,13 @@ export function App() {
   };
   const subtotal = cart.reduce((s, i) => s + cartUnit(i) * i.qty, 0);
   const discount = coupon ? subtotal * COUPON_RATE : 0;
-  const shipChoice =
-    shipInfo?.opts.find((o) => o.id === shipChoiceId) ?? shipInfo?.opts[0];
-  const shipCost =
-    shipInfo && shipChoice
-      ? shippingCharge(shipChoice, subtotal - discount)
-      : 0;
+  const isPickup = shipChoiceId === "retirada";
+  const shipChoice = isPickup
+    ? PICKUP_OPTION
+    : (shipInfo?.opts.find((o) => o.id === shipChoiceId) ?? shipInfo?.opts[0]);
+  const shipCost = shipChoice
+    ? shippingCharge(shipChoice, subtotal - discount)
+    : 0;
   const total = subtotal - discount + shipCost;
 
   const addToCart = (p: Product, colorIdx: number, storageIdx: number, qty: number) => {
@@ -1575,7 +1548,10 @@ export function App() {
     const info = calcShipping(raw);
     if (info) {
       setShipInfo(info);
-      setShipChoiceId(info.opts[0]?.id ?? "pac");
+      /* Calculating a CEP never cancels a pickup choice. */
+      setShipChoiceId((prev) =>
+        prev === "retirada" ? prev : (info.opts[0]?.id ?? "pac"),
+      );
     }
     return info;
   };
@@ -1601,9 +1577,7 @@ export function App() {
     if (sort === "novo")
       return [...list].sort((a, b) => b.gen - a.gen || priceOf(b) - priceOf(a));
     return list;
-    // priceOf reads overrides; recompute when they change
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, category, gen, line, favOnly, favs, sort, overrides]);
+  }, [query, category, gen, line, favOnly, favs, sort]);
 
   const detail = detailId ? productById(detailId) : undefined;
   const openDetail = (p: Product) => {
@@ -1613,12 +1587,12 @@ export function App() {
     setDetailQty(1);
     setDetailShip(null);
     setDetailShipError("");
-    setPriceEdit("");
-    setPriceMsg("");
   };
 
-  const openCheckout = () => {
-    if (!cart.length) {
+  /* justAdded: "Comprar agora" adds to the bag and opens checkout in the
+     same click, before the cart state update lands. */
+  const openCheckout = (justAdded = false) => {
+    if (!cart.length && !justAdded) {
       showToast("Sua sacola está vazia");
       return;
     }
@@ -1633,11 +1607,48 @@ export function App() {
   const submitCheckout = (e: React.FormEvent) => {
     e.preventDefault();
     setCheckoutError("");
+    if (form.name.trim().length < 2) {
+      setCheckoutError("Digite seu nome completo.");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
+      setCheckoutError("Digite um e-mail válido.");
+      return;
+    }
+    if (form.phone.trim().length < 8) {
+      setCheckoutError("Digite seu telefone/WhatsApp.");
+      return;
+    }
+    const items = cart.map((i) => ({
+      productId: i.productId,
+      color: i.colorName,
+      storage: i.storage,
+      qty: i.qty,
+    }));
+    if (isPickup) {
+      /* Pickup: no delivery address — contact/identification data only.
+         The server validates the option and charges R$ 0 freight. */
+      createOrder.mutate({
+        items,
+        coupon: coupon ?? undefined,
+        shippingOptionId: "retirada",
+        customer: { ...form, cep: "", address: "", city: "" },
+      });
+      return;
+    }
     const info = shipInfo && shipInfo.cep === formatCep(form.cep)
       ? shipInfo
       : applyCep(form.cep);
     if (!info) {
-      setCheckoutError("Digite um CEP válido com 8 números para calcular a entrega.");
+      setCheckoutError("Digite um CEP válido com 8 números para calcular a entrega, ou escolha a retirada em Campinas.");
+      return;
+    }
+    if (form.address.trim().length < 5) {
+      setCheckoutError("Digite o endereço completo para a entrega.");
+      return;
+    }
+    if (form.city.trim().length < 2) {
+      setCheckoutError("Digite a cidade/UF para a entrega.");
       return;
     }
     const choice =
@@ -1647,12 +1658,7 @@ export function App() {
       return;
     }
     createOrder.mutate({
-      items: cart.map((i) => ({
-        productId: i.productId,
-        color: i.colorName,
-        storage: i.storage,
-        qty: i.qty,
-      })),
+      items,
       coupon: coupon ?? undefined,
       shippingOptionId: choice.id,
       customer: { ...form, cep: info.cep },
@@ -1663,7 +1669,7 @@ export function App() {
 
   /* ---------- home no estilo do exemplo 1 ----------
      Categorias, destaques e banners usam só produtos e preços reais do
-     catálogo (com os ajustes de preço do dono via priceOf). */
+     catálogo (preço só do catálogo, via priceOf). */
   const scrollToId = (id: string) =>
     document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
   const goToCategory = (c: "iphone" | "watch" | "mac") => {
@@ -1752,9 +1758,26 @@ export function App() {
                 <strong className="text-[var(--text)]">
                   {confirmationRoute.code}
                 </strong>{" "}
-                neste navegador. A confirmação fica disponível para quem fez a
-                compra neste aparelho. Confira o código ou volte à loja para
-                ver seus pedidos.
+                neste navegador. A confirmação abre com o link pessoal salvo
+                na compra ou neste aparelho. Se você trocou de aparelho ou
+                perdeu o link, fale com a loja pelo WhatsApp{" "}
+                <a
+                  className="font-medium text-[var(--text)] underline-offset-4 hover:underline"
+                  href={WHATSAPP_LINK}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {COMPANY.whatsappDisplay}
+                </a>{" "}
+                ou pelo e-mail{" "}
+                <a
+                  className="font-medium text-[var(--text)] underline-offset-4 hover:underline"
+                  href={`mailto:${COMPANY.email}`}
+                >
+                  {COMPANY.email}
+                </a>
+                , informando o código do pedido e o e-mail/telefone usados na
+                compra, que localizamos seu pedido.
               </p>
               <button
                 type="button"
@@ -1777,10 +1800,11 @@ export function App() {
                   Obrigado, {order.customerName.split(" ")[0]}! Seu pedido{" "}
                   <strong className="text-[var(--text)]">{order.code}</strong>{" "}
                   foi registrado em{" "}
-                  {new Date(order.createdAt).toLocaleString("pt-BR")}. Guarde
-                  esta página: ela é a confirmação oficial do seu pedido na
-                  AppleVerse — o pagamento é concluído no Mercado Pago, na
-                  seção abaixo.
+                  {new Date(order.createdAt).toLocaleString("pt-BR")}. Esta
+                  página é a confirmação oficial do seu pedido na AppleVerse
+                  — o pagamento é concluído no Mercado Pago, na seção abaixo.
+                  Como não enviamos e-mail automático, guarde o código e o
+                  link do pedido usando os botões mais abaixo nesta página.
                 </p>
                 <div className="mt-4 flex justify-center">
                   <OrderStatus order={order} />
@@ -1901,9 +1925,11 @@ export function App() {
                   <div className="flex justify-between">
                     <dt>Frete</dt>
                     <dd className="price-num">
-                      {order.shippingCents
-                        ? BRLCents(order.shippingCents)
-                        : "Grátis"}
+                      {isPickupShippingLabel(order.shippingLabel)
+                        ? "R$ 0 (retirada)"
+                        : order.shippingCents
+                          ? BRLCents(order.shippingCents)
+                          : "Grátis"}
                     </dd>
                   </div>
                   <div className="flex justify-between text-lg font-semibold">
@@ -1912,29 +1938,72 @@ export function App() {
                   </div>
                 </dl>
                 <dl className="mt-5 space-y-2 border-t border-[var(--border)] pt-4 text-sm leading-relaxed">
+                  {isPickupShippingLabel(order.shippingLabel) ? (
+                    <>
+                      <div>
+                        <dt className="font-semibold">Retirada</dt>
+                        <dd className="text-[var(--dim)]">
+                          {order.shippingLabel} · {order.city}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="font-semibold">
+                          Agendamento da retirada
+                        </dt>
+                        <dd className="text-[var(--dim)]">
+                          Depois que o pagamento for aprovado, agendamos o
+                          dia e o horário da retirada em Campinas pelo
+                          WhatsApp{" "}
+                          <a
+                            className="font-medium text-[var(--text)] underline-offset-4 hover:underline"
+                            href={WHATSAPP_LINK}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            {COMPANY.whatsappDisplay}
+                          </a>
+                          . Se você já pagou, pode chamar a gente por lá
+                          informando o código {order.code}.
+                        </dd>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div>
+                        <dt className="font-semibold">Entrega</dt>
+                        <dd className="text-[var(--dim)]">
+                          {order.shippingLabel} · {order.city} · CEP{" "}
+                          {order.cep}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="font-semibold">Entrega estimada</dt>
+                        <dd className="text-[var(--dim)]">
+                          até {formatDeliveryDate(order.estimatedDeliveryDate)}
+                          <span className="block">
+                            Prazo total de 7 a 10 dias úteis após a
+                            confirmação do pagamento, já incluindo até 3 dias
+                            úteis de compra/preparação do produto mais o
+                            transporte.
+                          </span>
+                        </dd>
+                      </div>
+                    </>
+                  )}
                   <div>
-                    <dt className="font-semibold">Entrega</dt>
-                    <dd className="text-[var(--dim)]">
-                      {order.shippingLabel} · {order.city} · CEP {order.cep}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="font-semibold">Entrega estimada</dt>
-                    <dd className="text-[var(--dim)]">
-                      até {formatDeliveryDate(order.estimatedDeliveryDate)}
-                      <span className="block">
-                        Prazo total de 7 a 10 dias úteis após a confirmação
-                        do pagamento, já incluindo até 3 dias úteis de
-                        compra/preparação do produto mais o transporte.
-                      </span>
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="font-semibold">Confirmação enviada para</dt>
+                    <dt className="font-semibold">E-mail informado</dt>
                     <dd className="text-[var(--dim)]">{order.customerEmail}</dd>
                   </div>
                 </dl>
               </section>
+
+              <SaveConfirmation
+                order={order}
+                token={
+                  confirmationRoute.token ??
+                  orderCredentials.find((c) => c.code === order.code)?.token
+                }
+              />
 
               {/* Google Customer Reviews note */}
               <section
@@ -1954,7 +2023,7 @@ export function App() {
                   <strong className="text-[var(--text)]">
                     {order.customerEmail}
                   </strong>{" "}
-                  depois da entrega estimada (
+                  depois da data estimada (
                   {formatDeliveryDate(order.estimatedDeliveryDate)}). Sua
                   avaliação ajuda outros clientes e a loja.
                 </p>
@@ -2606,7 +2675,13 @@ export function App() {
             de cada opção e os valores de frete.
           </p>
           <p className="mt-2 text-[var(--dim)]">
-            Retirada em Campinas/SP mediante agendamento pelo WhatsApp{" "}
+            Ou retire em Campinas/SP: escolha{" "}
+            <strong className="text-[var(--text)]">
+              "Retirada em Campinas (agendar pelo WhatsApp)"
+            </strong>{" "}
+            no fechamento da compra, com frete R$ 0 e sem informar endereço
+            de entrega. Depois que o pagamento for aprovado, agendamos
+            qualquer dia e horário com você pelo WhatsApp{" "}
             <a
               className="font-medium text-[var(--text)] underline-offset-4 hover:underline"
               href={WHATSAPP_LINK}
@@ -2615,8 +2690,7 @@ export function App() {
             >
               (19) 3195-1955
             </a>
-            : combinamos qualquer dia e horário com você. (O atendimento
-            pelos canais de contato é das 8h às 18h.)
+            . (O atendimento pelos canais de contato é das 8h às 18h.)
           </p>
           <form
             className="mt-4 flex max-w-md gap-2"
@@ -2659,6 +2733,17 @@ export function App() {
                     </li>
                   );
                 })}
+                <li className="flex items-center justify-between gap-3 py-3">
+                  <span>
+                    <strong>{PICKUP_OPTION.name}</strong>
+                    <span className="block text-sm text-[var(--dim)]">
+                      {PICKUP_OPTION.days}
+                    </span>
+                  </span>
+                  <span className="price-num font-bold text-[var(--ok)]">
+                    Grátis
+                  </span>
+                </li>
               </ul>
               {subtotal - discount < FREE_PAC_THRESHOLD && (
                 <p className="text-sm text-[var(--dim)]">
@@ -2674,12 +2759,37 @@ export function App() {
       {/* orders */}
       <section id="pedidos" className="mx-auto max-w-6xl px-4 pt-16 sm:px-6">
         <h2 className="text-3xl font-semibold tracking-tight">Meus pedidos</h2>
+        <p className="mt-2 max-w-3xl leading-relaxed text-[var(--dim)]">
+          Seus pedidos ficam salvos neste navegador. Como não enviamos
+          e-mail automático de confirmação, guarde o código e o link de cada
+          pedido com os botões "Enviar para meu WhatsApp/e-mail" — assim você
+          reabre a confirmação em outro aparelho. Comprou em outro aparelho
+          e perdeu o acesso? Fale com a loja pelo WhatsApp{" "}
+          <a
+            className="font-medium text-[var(--text)] underline-offset-4 hover:underline"
+            href={WHATSAPP_LINK}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {COMPANY.whatsappDisplay}
+          </a>{" "}
+          ou pelo e-mail{" "}
+          <a
+            className="font-medium text-[var(--text)] underline-offset-4 hover:underline"
+            href={`mailto:${COMPANY.email}`}
+          >
+            {COMPANY.email}
+          </a>
+          , informando o código do pedido e o e-mail/telefone usados na
+          compra.
+        </p>
         {ordersLoading ? (
           <p className="mt-3 text-[var(--dim)]">Carregando pedidos…</p>
         ) : orders.length === 0 ? (
           <p className="mt-3 text-[var(--dim)]">
-            Nenhum pedido ainda. Quando você finalizar uma compra, o pedido e o
-            link de pagamento do Mercado Pago aparecem aqui.
+            Nenhum pedido neste navegador ainda. Quando você finalizar uma
+            compra, o pedido e o link de pagamento do Mercado Pago aparecem
+            aqui.
           </p>
         ) : (
           <ul className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -2693,8 +2803,25 @@ export function App() {
                   {o.items.map((i) => `${i.qty}x ${i.name} ${i.color}`).join(" · ")}
                 </p>
                 <p className="mt-1 text-sm text-[var(--dim)]">
-                  {o.shippingLabel} · CEP {o.cep}
+                  {isPickupShippingLabel(o.shippingLabel)
+                    ? o.shippingLabel
+                    : `${o.shippingLabel} · CEP ${o.cep}`}
                 </p>
+                {isPickupShippingLabel(o.shippingLabel) && (
+                  <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
+                    Após o pagamento aprovado, agendamos a retirada em
+                    Campinas pelo WhatsApp{" "}
+                    <a
+                      className="font-medium text-[var(--text)] underline-offset-4 hover:underline"
+                      href={WHATSAPP_LINK}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {COMPANY.whatsappDisplay}
+                    </a>
+                    .
+                  </p>
+                )}
                 <p className="price-num mt-2 text-lg font-semibold">
                   {BRLCents(o.totalCents)}
                 </p>
@@ -2738,6 +2865,13 @@ export function App() {
                 >
                   Ver confirmação do pedido
                 </button>
+                <SaveConfirmation
+                  order={o}
+                  token={
+                    orderCredentials.find((c) => c.code === o.code)?.token
+                  }
+                  compact
+                />
               </li>
             ))}
           </ul>
@@ -2754,7 +2888,7 @@ export function App() {
           {[
             ["Como funciona o pagamento?", "Ao finalizar o pedido, geramos um link de pagamento do Mercado Pago. Lá você paga com Pix, cartão de crédito em até 12x ou boleto, sem informar dados do cartão nesta loja. As condições do parcelamento no cartão pelo Mercado Pago, incluindo juros se houver, são exibidas no pagamento."],
             ["Qual o prazo de entrega?", "O prazo total é de 7 a 10 dias úteis, contado da confirmação do pagamento e já incluindo até 3 dias úteis de compra/preparação do produto mais o transporte. A estimativa exata depende do seu CEP e da opção escolhida (PAC, SEDEX ou Expresso na Grande São Paulo) — use a calculadora de entrega acima para ver prazos e valores."],
-            ["Vocês têm retirada?", "Sim: retirada em Campinas/SP com agendamento pelo WhatsApp (19) 3195-1955 — combinamos qualquer dia e horário com você. O horário de atendimento (8h às 18h) vale para os canais de contato, não para a retirada agendada."],
+            ["Vocês têm retirada?", "Sim: escolha \"Retirada em Campinas (agendar pelo WhatsApp)\" no fechamento da compra, com frete R$ 0 e sem informar endereço de entrega. Depois que o pagamento for aprovado, agendamos qualquer dia e horário com você pelo WhatsApp (19) 3195-1955. O horário de atendimento (8h às 18h) vale para os canais de contato, não para a retirada agendada."],
             ["O iPhone é novo? Tem garantia?", "Sim: novo, lacrado, com nota fiscal, garantia legal de 90 dias (CDC) e garantia Apple de 1 ano. Você tem 7 dias corridos do recebimento para desistir da compra, sem precisar justificar (CDC) — veja a Política de troca e devolução no rodapé."],
             ["O cupom APPLEVERSE10 vale para tudo?", "Vale para todo o catálogo: 5% OFF sobre o subtotal. Para usar, digite APPLEVERSE10 no campo de cupom e aplique antes de finalizar o pedido."],
           ].map(([q, a]) => (
@@ -2911,38 +3045,65 @@ export function App() {
                       <button type="submit" className={btnSoft}>Calcular</button>
                     </span>
                   </form>
-                  {shipInfo && (
-                    <div className="mt-3 space-y-2">
-                      {shipInfo.opts.map((o) => {
-                        const free = o.id === "pac" && subtotal - discount >= FREE_PAC_THRESHOLD;
-                        return (
-                          <label
-                            key={o.id}
-                            className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--border)] px-4 py-3"
-                          >
-                            <span className="flex items-center gap-2.5">
-                              <input
-                                type="radio"
-                                name="ship-cart"
-                                aria-label={`Entrega ${o.name}, ${o.days}`}
-                                value={o.id}
-                                checked={(shipChoice?.id ?? "pac") === o.id}
-                                onChange={() => setShipChoiceId(o.id)}
-                                className="h-5 w-5 accent-[var(--accent)]"
-                              />
-                              <span>
-                                <strong>{o.name}</strong>
-                                <span className="block text-sm text-[var(--dim)]">{o.days} · {shipInfo.region}</span>
-                              </span>
+                  <div className="mt-3 space-y-2">
+                    {shipInfo?.opts.map((o) => {
+                      const free = o.id === "pac" && subtotal - discount >= FREE_PAC_THRESHOLD;
+                      return (
+                        <label
+                          key={o.id}
+                          className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--border)] px-4 py-3"
+                        >
+                          <span className="flex items-center gap-2.5">
+                            <input
+                              type="radio"
+                              name="ship-cart"
+                              aria-label={`Entrega ${o.name}, ${o.days}`}
+                              value={o.id}
+                              checked={shipChoiceId === o.id}
+                              onChange={() => setShipChoiceId(o.id)}
+                              className="h-5 w-5 accent-[var(--accent)]"
+                            />
+                            <span>
+                              <strong>{o.name}</strong>
+                              <span className="block text-sm text-[var(--dim)]">{o.days} · {shipInfo.region}</span>
                             </span>
-                            <span className={`price-num font-bold ${free ? "text-[var(--ok)]" : ""}`}>
-                              {free ? "Grátis" : BRL(o.price)}
-                            </span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  )}
+                          </span>
+                          <span className={`price-num font-bold ${free ? "text-[var(--ok)]" : ""}`}>
+                            {free ? "Grátis" : BRL(o.price)}
+                          </span>
+                        </label>
+                      );
+                    })}
+                    <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--border)] px-4 py-3">
+                      <span className="flex items-center gap-2.5">
+                        <input
+                          type="radio"
+                          name="ship-cart"
+                          aria-label="Retirada em Campinas, agendar pelo WhatsApp, frete grátis"
+                          value="retirada"
+                          checked={isPickup}
+                          onChange={() => setShipChoiceId("retirada")}
+                          className="h-5 w-5 accent-[var(--accent)]"
+                        />
+                        <span>
+                          <strong>{PICKUP_OPTION.name}</strong>
+                          <span className="block text-sm text-[var(--dim)]">
+                            Sem endereço de entrega · agendar após o
+                            pagamento aprovado
+                          </span>
+                        </span>
+                      </span>
+                      <span className="price-num font-bold text-[var(--ok)]">
+                        Grátis
+                      </span>
+                    </label>
+                    {!shipInfo && !isPickup && (
+                      <p className="text-sm text-[var(--dim)]">
+                        Informe o CEP acima para ver PAC, SEDEX e Expresso —
+                        ou escolha a retirada em Campinas.
+                      </p>
+                    )}
+                  </div>
                 </>
               )}
             </div>
@@ -2957,7 +3118,7 @@ export function App() {
                   )}
                   <div className="flex justify-between">
                     <dt>Frete</dt>
-                    <dd className="price-num">{shipInfo ? (shipCost ? BRL(shipCost) : "Grátis") : "Calcule pelo CEP"}</dd>
+                    <dd className="price-num">{isPickup ? "Grátis (retirada)" : shipInfo ? (shipCost ? BRL(shipCost) : "Grátis") : "Calcule pelo CEP"}</dd>
                   </div>
                   <div className="flex justify-between text-lg font-semibold">
                     <dt>Total</dt><dd className="price-num">{BRL(total)}</dd>
@@ -2966,7 +3127,7 @@ export function App() {
                 <p className="mt-1 text-xs leading-relaxed text-[var(--dim)]">
                   Pagamento em até 12x no cartão pelo Mercado Pago; condições e juros, se houver, são exibidos no pagamento.
                 </p>
-                <button type="button" className={`${btnPrimary} mt-4 w-full`} onClick={openCheckout}>
+                <button type="button" className={`${btnPrimary} mt-4 w-full`} onClick={() => openCheckout()}>
                   Finalizar compra
                 </button>
                 <p className="mt-2 text-center text-xs text-[var(--dim)]">
@@ -3125,35 +3286,24 @@ export function App() {
                         className={btnPrimary}
                         onClick={() => {
                           addToCart(detail, detailColor, detailStorage, detailQty);
-                          openCheckout();
+                          openCheckout(true);
                         }}
                       >
                         Comprar agora
                       </button>
                     </div>
-                    <ul className="mt-5 space-y-1 text-sm text-[var(--dim)]">
-                      {detail.category === "watch" ? (
-                        <>
-                          <li><strong className="text-[var(--text)]">Caixa:</strong> {detail.screen}</li>
-                          <li><strong className="text-[var(--text)]">Modelo:</strong> {detail.chip}</li>
-                        </>
-                      ) : detail.category === "mac" ? (
-                        <>
-                          <li><strong className="text-[var(--text)]">{detail.id.startsWith("mac-mini") ? "Formato" : "Tela"}:</strong> {detail.screen}</li>
-                          <li><strong className="text-[var(--text)]">Chip:</strong> {detail.chip}</li>
-                          <li><strong className="text-[var(--text)]">Memória e armazenamento:</strong> {tier[0]}</li>
-                        </>
-                      ) : (
-                        <>
-                          <li><strong className="text-[var(--text)]">Tela:</strong> {detail.screen} Super Retina XDR</li>
-                          <li><strong className="text-[var(--text)]">Chip:</strong> {detail.chip}</li>
-                          <li><strong className="text-[var(--text)]">Armazenamento:</strong> {tier[0]}</li>
-                        </>
-                      )}
-                      <li><strong className="text-[var(--text)]">Cor:</strong> {color.name} (uma de {detail.colors.length} cores)</li>
-                      {detail.category === "iphone" && (
-                        <li><strong className="text-[var(--text)]">Garantia:</strong> Apple · aparelho lacrado · 7 dias para troca</li>
-                      )}
+                    <h3 className="mt-6 font-semibold">
+                      Especificações confirmadas
+                    </h3>
+                    <ul className="mt-2 space-y-1 text-sm leading-relaxed text-[var(--dim)]">
+                      {confirmedSpecs(detail).map(([label, value]) => (
+                        <li key={label}>
+                          <strong className="text-[var(--text)]">
+                            {label}:
+                          </strong>{" "}
+                          {value}
+                        </li>
+                      ))}
                     </ul>
                     <form
                       className="mt-5"
@@ -3179,6 +3329,14 @@ export function App() {
                         <button type="submit" className={btnSoft}>Calcular</button>
                       </span>
                     </form>
+                    <p className="mt-2 max-w-sm text-sm leading-relaxed text-[var(--dim)]">
+                      Ou escolha{" "}
+                      <strong className="text-[var(--text)]">
+                        "Retirada em Campinas (agendar pelo WhatsApp)"
+                      </strong>{" "}
+                      no fechamento da compra: frete R$ 0, sem endereço de
+                      entrega, com agendamento após o pagamento aprovado.
+                    </p>
                     {detailShipError && (
                       <p className="mt-2 font-medium text-[var(--accent)]" role="alert">{detailShipError}</p>
                     )}
@@ -3198,73 +3356,19 @@ export function App() {
                             </li>
                           );
                         })}
+                        <li className="flex items-center justify-between gap-3 py-2.5">
+                          <span>
+                            <strong>{PICKUP_OPTION.name}</strong>
+                            <span className="block text-sm text-[var(--dim)]">
+                              {PICKUP_OPTION.days}
+                            </span>
+                          </span>
+                          <span className="price-num font-bold text-[var(--ok)]">
+                            Grátis
+                          </span>
+                        </li>
                       </ul>
                     )}
-                    <details className="mt-6 rounded-xl border border-[var(--border)] px-4 py-3">
-                      <summary className="cursor-pointer font-semibold">Ajustar preço da loja</summary>
-                      <p className="mt-2 text-sm text-[var(--dim)]">
-                        Preço atual:{" "}
-                        {priceOf(detail) > 0 ? BRL(priceOf(detail)) : "a definir"}
-                        {overrides.has(detail.id) ? " (ajustado)" : ""}. O novo valor
-                        vale para a vitrine e para o total cobrado no Mercado Pago.
-                        Para salvar, informe a chave de administrador da loja
-                        (a mesma da variável LOJA_ADMIN_KEY na Vercel).
-                      </p>
-                      <input
-                        type="password"
-                        aria-label="Chave de administrador da loja"
-                        placeholder="Chave de administrador da loja"
-                        autoComplete="off"
-                        defaultValue={load("av-admin-key", "")}
-                        onChange={(e) => {
-                          try {
-                            localStorage.setItem(
-                              "av-admin-key",
-                              JSON.stringify(e.target.value),
-                            );
-                          } catch { /* ignore */ }
-                        }}
-                        className={`${inputCls} mt-3 max-w-sm`}
-                      />
-                      <form
-                        className="mt-3 flex max-w-sm gap-2"
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          const value = Number(priceEdit.replace(/\./g, "").replace(",", "."));
-                          if (!Number.isFinite(value) || value <= 0) {
-                            setPriceMsg("Digite um preço válido, ex.: 4499,00.");
-                            return;
-                          }
-                          setPrice.mutate({
-                            productId: detail.id,
-                            priceCents: Math.round(value * 100),
-                          });
-                        }}
-                      >
-                        <input
-                          aria-label="Novo preço em reais"
-                          inputMode="decimal"
-                          placeholder="Ex.: 4499,00"
-                          value={priceEdit}
-                          onChange={(e) => setPriceEdit(e.target.value)}
-                          className={inputCls}
-                        />
-                        <button type="submit" className={btnSoft} disabled={setPrice.isPending}>
-                          Salvar
-                        </button>
-                      </form>
-                      {overrides.has(detail.id) && (
-                        <button
-                          type="button"
-                          className="mt-2 text-sm font-medium text-[var(--accent)]"
-                          onClick={() => setPrice.mutate({ productId: detail.id, priceCents: null })}
-                        >
-                          Voltar ao preço do catálogo
-                          {detail.price > 0 ? ` (${BRL(detail.price)})` : " (a definir)"}
-                        </button>
-                      )}
-                      {priceMsg && <p className="mt-2 text-sm font-medium">{priceMsg}</p>}
-                    </details>
                   </div>
                 </div>
               );
@@ -3298,13 +3402,15 @@ export function App() {
                 <p className="mt-1 text-[var(--dim)]">
                   {cartCount} item(ns) · Total de{" "}
                   <strong className="price-num text-[var(--text)]">{BRL(total)}</strong>
-                  {shipInfo ? "" : " · frete calculado pelo CEP abaixo"}
+                  {isPickup || shipInfo ? "" : " · frete calculado pelo CEP"}
                 </p>
                 <form className="mt-5 space-y-4" onSubmit={submitCheckout}>
                   <div className="grid gap-4 sm:grid-cols-2">
                     <label className="block">
                       <span className="mb-1.5 block font-semibold">Nome completo</span>
                       <input
+                        required
+                        maxLength={120}
                         aria-label="Nome completo"
                         autoComplete="name"
                         value={form.name}
@@ -3315,6 +3421,8 @@ export function App() {
                     <label className="block">
                       <span className="mb-1.5 block font-semibold">E-mail</span>
                       <input
+                        required
+                        maxLength={160}
                         aria-label="E-mail"
                         type="email"
                         autoComplete="email"
@@ -3326,6 +3434,8 @@ export function App() {
                     <label className="block">
                       <span className="mb-1.5 block font-semibold">Telefone / WhatsApp</span>
                       <input
+                        required
+                        maxLength={30}
                         aria-label="Telefone ou WhatsApp"
                         type="tel"
                         autoComplete="tel"
@@ -3335,50 +3445,77 @@ export function App() {
                         className={inputCls}
                       />
                     </label>
-                    <label className="block">
-                      <span className="mb-1.5 block font-semibold">CEP</span>
-                      <input
-                        aria-label="CEP"
-                        inputMode="numeric"
-                        autoComplete="postal-code"
-                        placeholder="00000-000"
-                        value={form.cep}
-                        onChange={(e) => {
-                          const cep = formatCep(e.target.value);
-                          setForm((f) => ({ ...f, cep }));
-                          if (cep.replace(/\D/g, "").length === 8) applyCep(cep);
-                        }}
-                        className={inputCls}
-                      />
-                    </label>
+                    {!isPickup && (
+                      <label className="block">
+                        <span className="mb-1.5 block font-semibold">CEP</span>
+                        <input
+                        maxLength={10}
+                          aria-label="CEP"
+                          inputMode="numeric"
+                          autoComplete="postal-code"
+                          placeholder="00000-000"
+                          value={form.cep}
+                          onChange={(e) => {
+                            const cep = formatCep(e.target.value);
+                            setForm((f) => ({ ...f, cep }));
+                            if (cep.replace(/\D/g, "").length === 8) applyCep(cep);
+                          }}
+                          className={inputCls}
+                        />
+                      </label>
+                    )}
                   </div>
-                  <label className="block">
-                    <span className="mb-1.5 block font-semibold">Endereço completo</span>
-                    <input
-                        aria-label="Endereço completo"
-                      autoComplete="street-address"
-                      placeholder="Rua, número, bairro, complemento"
-                      value={form.address}
-                      onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))}
-                      className={inputCls}
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="mb-1.5 block font-semibold">Cidade / UF</span>
-                    <input
-                        aria-label="Cidade e UF"
-                      placeholder="Ex.: São Paulo / SP"
-                      value={form.city}
-                      onChange={(e) => setForm((f) => ({ ...f, city: e.target.value }))}
-                      className={inputCls}
-                    />
-                  </label>
 
-                  {shipInfo && shipInfo.cep === formatCep(form.cep) && (
-                    <fieldset>
-                      <legend className="font-semibold">Entrega</legend>
-                      <div className="mt-2 space-y-2">
-                        {shipInfo.opts.map((o) => {
+                  <fieldset>
+                    <legend className="font-semibold">
+                      Entrega ou retirada
+                    </legend>
+                    <div className="mt-2 space-y-2">
+                      <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--border)] px-4 py-3">
+                        <span className="flex items-center gap-2.5">
+                          <input
+                            type="radio"
+                            name="ship-checkout"
+                            aria-label="Retirada em Campinas, agendar pelo WhatsApp, frete grátis"
+                            value="retirada"
+                            checked={isPickup}
+                            onChange={() => setShipChoiceId("retirada")}
+                            className="h-5 w-5 accent-[var(--accent)]"
+                          />
+                          <span>
+                            <strong>{PICKUP_OPTION.name}</strong>
+                            <span className="block text-sm text-[var(--dim)]">
+                              Sem endereço de entrega · agendamos dia e
+                              horário pelo WhatsApp após o pagamento aprovado
+                            </span>
+                          </span>
+                        </span>
+                        <span className="price-num font-bold text-[var(--ok)]">
+                          Grátis
+                        </span>
+                      </label>
+                      {isPickup ? (
+                        <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-[var(--border)] px-4 py-3">
+                          <input
+                            type="radio"
+                            name="ship-checkout"
+                            aria-label="Entrega no meu endereço por PAC, SEDEX ou Expresso"
+                            value="entrega"
+                            checked={false}
+                            onChange={() =>
+                              setShipChoiceId(shipInfo?.opts[0]?.id ?? "pac")
+                            }
+                            className="h-5 w-5 accent-[var(--accent)]"
+                          />
+                          <span>
+                            <strong>Entrega no meu endereço</strong>
+                            <span className="block text-sm text-[var(--dim)]">
+                              PAC, SEDEX ou Expresso, calculados pelo CEP
+                            </span>
+                          </span>
+                        </label>
+                      ) : shipInfo && shipInfo.cep === formatCep(form.cep) ? (
+                        shipInfo.opts.map((o) => {
                           const free = o.id === "pac" && subtotal - discount >= FREE_PAC_THRESHOLD;
                           return (
                             <label
@@ -3405,9 +3542,51 @@ export function App() {
                               </span>
                             </label>
                           );
-                        })}
-                      </div>
-                    </fieldset>
+                        })
+                      ) : (
+                        <p className="text-sm leading-relaxed text-[var(--dim)]">
+                          Para entrega, informe o CEP acima e escolha PAC,
+                          SEDEX ou Expresso — ou escolha a retirada em
+                          Campinas.
+                        </p>
+                      )}
+                    </div>
+                    {isPickup && (
+                      <p className="mt-2 text-sm leading-relaxed text-[var(--dim)]">
+                        Para a retirada, precisamos só dos seus dados de
+                        contato e identificação acima. Depois que o pagamento
+                        for aprovado, agendamos o dia e o horário pelo
+                        WhatsApp {COMPANY.whatsappDisplay}.
+                      </p>
+                    )}
+                  </fieldset>
+
+                  {!isPickup && (
+                    <>
+                      <label className="block">
+                        <span className="mb-1.5 block font-semibold">Endereço completo</span>
+                        <input
+                      maxLength={240}
+                          aria-label="Endereço completo"
+                          autoComplete="street-address"
+                          placeholder="Rua, número, bairro, complemento"
+                          value={form.address}
+                          onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))}
+                          className={inputCls}
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="mb-1.5 block font-semibold">Cidade / UF</span>
+                        <input
+                      maxLength={120}
+                          aria-label="Cidade e UF"
+                          placeholder="Ex.: São Paulo / SP"
+                          value={form.city}
+                          onChange={(e) => setForm((f) => ({ ...f, city: e.target.value }))}
+                          className={inputCls}
+                        />
+                      </label>
+                    </>
                   )}
 
                   <dl className="space-y-1.5 rounded-xl bg-[var(--surface2)] px-4 py-3">
@@ -3419,7 +3598,7 @@ export function App() {
                     )}
                     <div className="flex justify-between">
                       <dt>Frete</dt>
-                      <dd className="price-num">{shipInfo ? (shipCost ? BRL(shipCost) : "Grátis") : "A calcular"}</dd>
+                      <dd className="price-num">{isPickup ? "Grátis (retirada)" : shipInfo ? (shipCost ? BRL(shipCost) : "Grátis") : "A calcular"}</dd>
                     </div>
                     <div className="flex justify-between text-lg font-semibold">
                       <dt>Total</dt><dd className="price-num">{BRL(total)}</dd>
@@ -3600,6 +3779,116 @@ export function App() {
       )}
       <CookieBanner consent={cookieConsent} onChoice={chooseCookieConsent} />
     </div>
+  );
+}
+
+/* ---------- save your order confirmation (audit M2) ----------
+   There is no automatic confirmation e-mail: the customer saves/sends
+   the confirmation to themselves over WhatsApp or e-mail. The link is
+   the canonical store URL with the order's personal access token, so
+   it reopens the confirmation on another device — hence the warning
+   not to share it. Recovery without the link goes through the store's
+   WhatsApp/e-mail with the order code and the purchase data. */
+function SaveConfirmation({
+  order,
+  token,
+  compact = false,
+}: {
+  order: Order;
+  token?: string;
+  compact?: boolean;
+}) {
+  const link =
+    `https://appleverse.com.br/pedido/${order.code}` +
+    (token ? `?token=${encodeURIComponent(token)}` : "");
+  const message = [
+    `Confirmação do meu pedido AppleVerse ${order.code}`,
+    order.items
+      .map((i) => `${i.qty}x ${i.name} ${i.storage} ${i.color}`)
+      .join("; "),
+    `Total: ${BRLCents(order.totalCents)}`,
+    order.shippingLabel,
+    `Link do pedido (pessoal, não compartilhe): ${link}`,
+    ...(order.initPoint
+      ? [`Link de pagamento no Mercado Pago: ${order.initPoint}`]
+      : []),
+  ].join("\n");
+  const whatsappHref = `https://api.whatsapp.com/send?text=${encodeURIComponent(message)}`;
+  const emailHref =
+    `mailto:${order.customerEmail}` +
+    `?subject=${encodeURIComponent(`Confirmação do pedido AppleVerse ${order.code}`)}` +
+    `&body=${encodeURIComponent(message)}`;
+  const buttons = (
+    <div className="flex flex-wrap gap-2">
+      <a
+        href={whatsappHref}
+        target="_blank"
+        rel="noreferrer"
+        aria-label={`Enviar confirmação do pedido ${order.code} para meu WhatsApp`}
+        className={`${btnSoft} flex-1 px-3 text-center text-sm`}
+      >
+        Enviar para meu WhatsApp
+      </a>
+      <a
+        href={emailHref}
+        aria-label={`Enviar confirmação do pedido ${order.code} para meu e-mail`}
+        className={`${btnSoft} flex-1 px-3 text-center text-sm`}
+      >
+        Enviar para meu e-mail
+      </a>
+    </div>
+  );
+  if (compact) {
+    return (
+      <div className="mt-3">
+        <p className="mb-2 text-sm leading-relaxed text-[var(--dim)]">
+          Guarde o código <strong className="text-[var(--text)]">{order.code}</strong>{" "}
+          e o link deste pedido: não enviamos e-mail automático de
+          confirmação. Envie para você agora e reabra em qualquer aparelho.
+        </p>
+        {buttons}
+      </div>
+    );
+  }
+  return (
+    <section
+      aria-label="Guardar a confirmação do pedido"
+      className="mt-4 av-card p-6 sm:p-8"
+    >
+      <h2 className="text-[22px] font-semibold tracking-tight">
+        Guarde a confirmação do seu pedido
+      </h2>
+      <p className="mt-2 leading-relaxed text-[var(--dim)]">
+        Não enviamos e-mail automático de confirmação. Para não perder o
+        acesso ao pedido e ao link de pagamento, envie agora o código{" "}
+        <strong className="text-[var(--text)]">{order.code}</strong> e o link
+        pessoal desta página para o seu WhatsApp ou e-mail — assim você
+        reabre a confirmação mesmo trocando de aparelho. Não compartilhe
+        esse link: ele abre os dados do seu pedido.
+      </p>
+      <div className="mt-4">{buttons}</div>
+      <p className="mt-3 text-sm leading-relaxed text-[var(--dim)]">
+        Perdeu o código ou trocou de aparelho sem salvar? Fale com a loja
+        pelo WhatsApp{" "}
+        <a
+          className="font-medium text-[var(--text)] underline-offset-4 hover:underline"
+          href={WHATSAPP_LINK}
+          target="_blank"
+          rel="noreferrer"
+        >
+          {COMPANY.whatsappDisplay}
+        </a>{" "}
+        ou pelo e-mail{" "}
+        <a
+          className="font-medium text-[var(--text)] underline-offset-4 hover:underline"
+          href={`mailto:${COMPANY.email}`}
+        >
+          {COMPANY.email}
+        </a>
+        , informando o código do pedido (se tiver) e o e-mail/telefone usados
+        na compra, que localizamos seu pedido.
+      </p>
+    </section>
   );
 }
 

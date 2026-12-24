@@ -10,7 +10,6 @@ import {
   getSql,
   optStr,
   parseBody,
-  priceOverridesMap,
   str,
   toOrder,
   type CheckoutItemInput,
@@ -46,31 +45,34 @@ export default async function handler(req: Req, res: Res): Promise<void> {
       };
     });
 
+    const shippingOptionId = str(body.shippingOptionId, 1, 20, "Entrega");
+    if (!["pac", "sedex", "expresso", "retirada"].includes(shippingOptionId)) {
+      throw new Error("Opção de entrega inválida.");
+    }
+    const isPickup = shippingOptionId === "retirada";
     const rawCustomer = (body.customer ?? {}) as Record<string, unknown>;
+    /* Pickup needs only contact/identification data; a delivery address
+       is required and validated only for PAC/SEDEX/Expresso. */
     const customer: CustomerInput = {
       name: str(rawCustomer.name, 2, 120, "Nome"),
       email: str(rawCustomer.email, 3, 160, "E-mail"),
       phone: str(rawCustomer.phone, 8, 30, "Telefone"),
-      cep: str(rawCustomer.cep, 8, 10, "CEP"),
-      address: str(rawCustomer.address, 5, 240, "Endereço"),
-      city: str(rawCustomer.city, 2, 120, "Cidade"),
+      cep: isPickup ? "" : str(rawCustomer.cep, 8, 10, "CEP"),
+      address: isPickup
+        ? "Retirada em Campinas — agendar pelo WhatsApp após o pagamento aprovado"
+        : str(rawCustomer.address, 5, 240, "Endereço"),
+      city: isPickup ? "Campinas/SP" : str(rawCustomer.city, 2, 120, "Cidade"),
     };
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email)) {
       throw new Error("E-mail inválido.");
     }
-    const shippingOptionId = str(body.shippingOptionId, 1, 20, "Entrega");
-    if (!["pac", "sedex", "expresso"].includes(shippingOptionId)) {
-      throw new Error("Opção de entrega inválida.");
-    }
     const coupon = optStr(body.coupon, 30);
 
-    const overrides = await priceOverridesMap();
     const totals = buildOrderTotals(
       items,
       coupon,
       shippingOptionId,
       customer.cep,
-      overrides,
     );
 
     const code = `AV-${Date.now().toString(36).toUpperCase()}${Math.floor(

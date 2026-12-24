@@ -38,7 +38,7 @@ export interface CreateOrderArgs {
     qty: number;
   }[];
   coupon?: string;
-  shippingOptionId: "pac" | "sedex" | "expresso";
+  shippingOptionId: "pac" | "sedex" | "expresso" | "retirada";
   customer: {
     name: string;
     email: string;
@@ -70,21 +70,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return data as T;
 }
 
-function adminKey(): string {
-  try {
-    const raw = localStorage.getItem("av-admin-key");
-    return raw ? (JSON.parse(raw) as string) : "";
-  } catch {
-    return "";
-  }
+/* The old admin key must never persist in the browser (audit M3) and
+   price adjustment through the storefront is disabled (audit M4), so
+   any legacy copy is removed on load and nothing reads or writes it. */
+try {
+  localStorage.removeItem("av-admin-key");
+} catch {
+  /* ignore */
 }
 
 export const api = {
-  getStore: () =>
-    request<{ priceOverrides: { productId: string; priceCents: number }[] }>(
-      "/api/store",
-    ),
-
   createOrder: (args: CreateOrderArgs) =>
     request<{ order: Order; accessToken: string }>("/api/orders", {
       method: "POST",
@@ -109,9 +104,4 @@ export const api = {
       body: JSON.stringify(args),
     }),
 
-  setPrice: (args: { productId: string; priceCents: number | null }) =>
-    request<{ ok: boolean }>("/api/store/set-price", {
-      method: "POST",
-      body: JSON.stringify({ ...args, adminKey: adminKey() }),
-    }),
 };

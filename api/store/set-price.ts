@@ -1,16 +1,32 @@
-// POST /api/store/set-price — sets or clears the owner's price for a model.
-// Protected by the store admin key: the caller must send the same value as
-// the LOJA_ADMIN_KEY environment variable. Without that variable configured,
-// price editing stays disabled (the catalog price rules).
+// POST /api/store/set-price — DISABLED since 2026-12-24 (audits M3+M4).
+//
+// Prices change only through the catalog (src/catalog.ts +
+// api/_catalog.ts) with republication of the static pages and the feed,
+// so this endpoint never writes a price again and no admin key is
+// accepted, stored or needed anywhere. It stays mounted only to answer
+// old clients clearly, behind a best-effort per-IP attempt limit
+// (in-memory per serverless instance) so it cannot be hammered.
 
-import { timingSafeEqual } from "node:crypto";
-import { productById } from "../_catalog.js";
-import { ensureSchema, fail, getSql, parseBody, str, type Req, type Res } from "../_lib.js";
+import { fail, type Req, type Res } from "../_lib.js";
 
-function keyMatches(given: string, expected: string): boolean {
-  const a = Buffer.from(given);
-  const b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
+const WINDOW_MS = 15 * 60 * 1000;
+const MAX_ATTEMPTS = 10;
+const attempts = new Map<string, number[]>();
+
+function clientIp(req: Req): string {
+  const forwarded = req.headers?.["x-forwarded-for"];
+  const first = Array.isArray(forwarded) ? forwarded[0] : forwarded;
+  return (first ?? "").split(",")[0]?.trim() || "unknown";
+}
+
+/** True when this IP exceeded MAX_ATTEMPTS inside the window. */
+function rateLimited(req: Req): boolean {
+  const now = Date.now();
+  const ip = clientIp(req);
+  const recent = (attempts.get(ip) ?? []).filter((t) => now - t < WINDOW_MS);
+  recent.push(now);
+  attempts.set(ip, recent);
+  return recent.length > MAX_ATTEMPTS;
 }
 
 export default async function handler(req: Req, res: Res): Promise<void> {
@@ -18,51 +34,13 @@ export default async function handler(req: Req, res: Res): Promise<void> {
     fail(res, 405, "Método não permitido.");
     return;
   }
-  try {
-    const adminKey = process.env.LOJA_ADMIN_KEY;
-    if (!adminKey) {
-      fail(
-        res,
-        403,
-        "Edição de preços desativada: defina LOJA_ADMIN_KEY nas variáveis de ambiente da Vercel.",
-      );
-      return;
-    }
-    const body = parseBody(req);
-    const given = typeof body.adminKey === "string" ? body.adminKey : "";
-    if (!keyMatches(given, adminKey)) {
-      fail(res, 403, "Chave de administrador incorreta.");
-      return;
-    }
-    const productId = str(body.productId, 1, 60, "Produto");
-    if (!productById(productId)) {
-      fail(res, 400, "Produto não encontrado no catálogo.");
-      return;
-    }
-    const priceCents = body.priceCents;
-    if (
-      priceCents !== null &&
-      (typeof priceCents !== "number" ||
-        !Number.isInteger(priceCents) ||
-        priceCents < 100 ||
-        priceCents > 10_000_000)
-    ) {
-      fail(res, 400, "Preço inválido.");
-      return;
-    }
-    await ensureSchema();
-    const sql = getSql();
-    if (priceCents === null) {
-      await sql`DELETE FROM price_overrides WHERE product_id = ${productId}`;
-    } else {
-      await sql`
-        INSERT INTO price_overrides (product_id, price_cents, updated_at)
-        VALUES (${productId}, ${priceCents}, now())
-        ON CONFLICT (product_id)
-        DO UPDATE SET price_cents = EXCLUDED.price_cents, updated_at = now()`;
-    }
-    res.status(200).json({ ok: true });
-  } catch (e) {
-    fail(res, 400, e instanceof Error ? e.message : "Não foi possível salvar o preço.");
+  if (rateLimited(req)) {
+    fail(res, 429, "Muitas tentativas. Aguarde alguns minutos.");
+    return;
   }
+  fail(
+    res,
+    410,
+    "Ajuste de preço pela loja desativado: o preço vem só do catálogo, com republicação das páginas e do feed.",
+  );
 }

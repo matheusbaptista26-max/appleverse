@@ -4,7 +4,7 @@
 // environment variable (set in the Vercel dashboard) — it never ships in code.
 
 import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
-import { COUPON_CODE, COUPON_RATE, calcShipping, estimatedDeliveryDate, productById, shippingCharge } from "./_catalog.js";
+import { COUPON_CODE, COUPON_RATE, PICKUP_OPTION, PICKUP_SHIPPING_LABEL, calcShipping, estimatedDeliveryDate, productById, shippingCharge } from "./_catalog.js";
 
 export interface OrderItem {
   productId: string;
@@ -103,12 +103,9 @@ export function ensureSchema(): Promise<void> {
           created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
           updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
         )`;
-      await sql`
-        CREATE TABLE IF NOT EXISTS price_overrides (
-          product_id TEXT PRIMARY KEY,
-          price_cents INTEGER NOT NULL,
-          updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-        )`;
+      /* price_overrides is legacy and disabled (2026-12-24, audit M4):
+         the catalog is the only price source, so the table is no longer
+         created or read. If it exists from before, its rows are ignored. */
     })();
   }
   return schemaReady;
@@ -158,17 +155,6 @@ export function canAccessOrder(row: OrderRow, token?: string): boolean {
   return !!token && !!row.access_token && token === row.access_token;
 }
 
-export async function priceOverridesMap(): Promise<Map<string, number>> {
-  await ensureSchema();
-  const sql = getSql();
-  const rows = (await sql`
-    SELECT product_id, price_cents FROM price_overrides`) as {
-    product_id: string;
-    price_cents: number;
-  }[];
-  return new Map(rows.map((r) => [r.product_id, r.price_cents]));
-}
-
 export interface CheckoutItemInput {
   productId: string;
   color: string;
@@ -191,7 +177,6 @@ export function buildOrderTotals(
   coupon: string | undefined,
   shippingOptionId: string,
   customerCep: string,
-  overrides: Map<string, number>,
 ): {
   items: OrderItem[];
   subtotalCents: number;
@@ -212,8 +197,8 @@ export function buildOrderTotals(
     if (!tier) {
       throw new Error(`Armazenamento indisponível para ${product.name}.`);
     }
-    const baseCents =
-      overrides.get(product.id) ?? Math.round(product.price * 100);
+    /* Catalog price only — price_overrides is disabled. */
+    const baseCents = Math.round(product.price * 100);
     if (baseCents <= 0) {
       throw new Error(`Preço ainda não definido para ${product.name}.`);
     }
@@ -232,6 +217,25 @@ export function buildOrderTotals(
   const discountCents = couponOk
     ? Math.round(subtotalCents * COUPON_RATE)
     : 0;
+
+  if (shippingOptionId === "retirada") {
+    /* Pickup in Campinas: R$ 0 freight and no delivery address/CEP
+       required. Day and time are scheduled over WhatsApp after the
+       payment is approved. */
+    const shippingCents = Math.round(
+      shippingCharge(PICKUP_OPTION, (subtotalCents - discountCents) / 100) *
+        100,
+    );
+    return {
+      items: built,
+      subtotalCents,
+      discountCents,
+      shippingCents,
+      totalCents: subtotalCents - discountCents + shippingCents,
+      shippingLabel: PICKUP_SHIPPING_LABEL,
+      cep: "",
+    };
+  }
 
   const shipInfo = calcShipping(customerCep);
   if (!shipInfo) throw new Error("CEP inválido: use 8 números.");
@@ -359,6 +363,7 @@ export async function generateCheckoutLink(code: string): Promise<OrderRow> {
 export interface Req {
   method?: string;
   body?: unknown;
+  headers?: Record<string, string | string[] | undefined>;
 }
 
 export interface Res {

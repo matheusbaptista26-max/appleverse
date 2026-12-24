@@ -18,7 +18,95 @@
     <meta property="product:price:amount" content="3553.00" />
     <meta property="product:price:currency" content="BRL" />
     <script type="application/ld+json">
-{"@context": "https://schema.org", "@type": "Product", "name": "Apple Watch Série 9 41 mm", "description": "Apple Watch Série 9 com caixa de 41 mm. Cores disponíveis: Midnight e Starlight. Produto novo e lacrado, com garantia Apple de 1 ano e nota fiscal.", "image": "https://appleverse.com.br/produto-imagens/watch-series-9-midnight.jpg", "sku": "watch-series-9-41", "offers": {"@type": "Offer", "url": "https://appleverse.com.br/produto/watch-series-9-41", "priceCurrency": "BRL", "price": "3553.00", "availability": "https://schema.org/InStock", "itemCondition": "https://schema.org/NewCondition"}}
+      {
+        "@context": "https://schema.org",
+        "@type": "Product",
+        "name": "Apple Watch Série 9 41 mm",
+        "description": "Apple Watch Série 9 com caixa de 41 mm. Cores disponíveis: Midnight e Starlight. Produto novo e lacrado, com garantia Apple de 1 ano e nota fiscal.",
+        "image": "https://appleverse.com.br/produto-imagens/watch-series-9-midnight.jpg",
+        "sku": "watch-series-9-41",
+        "brand": {
+          "@type": "Brand",
+          "name": "Apple"
+        },
+        "offers": {
+          "@type": "Offer",
+          "url": "https://appleverse.com.br/produto/watch-series-9-41",
+          "priceCurrency": "BRL",
+          "price": "3553.00",
+          "availability": "https://schema.org/InStock",
+          "itemCondition": "https://schema.org/NewCondition",
+          "shippingDetails": [
+            {
+              "@type": "OfferShippingDetails",
+              "name": "PAC grátis em compras a partir de R$ 4.999",
+              "shippingRate": {
+                "@type": "MonetaryAmount",
+                "value": "0.00",
+                "currency": "BRL"
+              },
+              "eligibleTransactionVolume": {
+                "@type": "PriceSpecification",
+                "priceCurrency": "BRL",
+                "minPrice": "4999.00"
+              },
+              "shippingDestination": {
+                "@type": "DefinedRegion",
+                "addressCountry": "BR"
+              },
+              "deliveryTime": {
+                "@type": "ShippingDeliveryTime",
+                "handlingTime": {
+                  "@type": "QuantitativeValue",
+                  "minValue": 1,
+                  "maxValue": 3,
+                  "unitCode": "d"
+                },
+                "transitTime": {
+                  "@type": "QuantitativeValue",
+                  "minValue": 6,
+                  "maxValue": 7,
+                  "unitCode": "d"
+                }
+              },
+              "shippingSettingsLink": "https://appleverse.com.br/#entrega"
+            },
+            {
+              "@type": "OfferShippingDetails",
+              "name": "Retirada em Campinas (agendar pelo WhatsApp)",
+              "shippingRate": {
+                "@type": "MonetaryAmount",
+                "value": "0.00",
+                "currency": "BRL"
+              },
+              "shippingDestination": {
+                "@type": "DefinedRegion",
+                "addressCountry": "BR",
+                "addressRegion": "SP"
+              },
+              "deliveryTime": {
+                "@type": "ShippingDeliveryTime",
+                "handlingTime": {
+                  "@type": "QuantitativeValue",
+                  "minValue": 1,
+                  "maxValue": 3,
+                  "unitCode": "d"
+                }
+              }
+            }
+          ],
+          "hasMerchantReturnPolicy": {
+            "@type": "MerchantReturnPolicy",
+            "applicableCountry": "BR",
+            "returnPolicyCategory": "https://schema.org/MerchantReturnFiniteReturnWindow",
+            "merchantReturnDays": 7,
+            "returnMethod": "https://schema.org/ReturnByMail",
+            "returnFees": "https://schema.org/FreeReturn",
+            "refundType": "https://schema.org/FullRefund",
+            "merchantReturnLink": "https://appleverse.com.br/trocas-e-devolucoes"
+          }
+        }
+      }
     </script>
     <style>
       :root {
@@ -165,21 +253,28 @@
         text-decoration: underline;
         text-underline-offset: 4px;
       }
-      .delivery {
+      .delivery,
+      .specs {
         margin-top: 2rem;
         padding-top: 1.5rem;
         border-top: 1px solid var(--border);
       }
-      .delivery h2 {
+      .delivery h2,
+      .specs h2 {
         margin: 0 0 0.5rem;
         font-size: 1.125rem;
         line-height: 1.35;
       }
-      .delivery p {
+      .delivery p,
+      .specs li {
         margin: 0.5rem 0 0;
         color: #3a3a3c;
         font-size: 1rem;
         line-height: 1.65;
+      }
+      .specs ul {
+        margin: 0.5rem 0 0;
+        padding-left: 1.25rem;
       }
       a {
         color: var(--text);
@@ -241,6 +336,18 @@
           </div>
         </div>
 
+        <section class="specs">
+          <h2>Especificações confirmadas</h2>
+          <ul>
+            <li><strong>Modelo:</strong> Série 9</li>
+            <li><strong>Tamanho da caixa:</strong> 41 mm</li>
+            <li><strong>Cores disponíveis:</strong> Midnight, Starlight</li>
+            <li><strong>Condição:</strong> Produto novo e lacrado</li>
+            <li><strong>Garantia:</strong> Garantia Apple de 1 ano e garantia legal de 90 dias (CDC)</li>
+            <li><strong>Nota fiscal:</strong> Com nota fiscal</li>
+          </ul>
+        </section>
+
         <section class="delivery">
           <h2>Entrega e retirada</h2>
           <p>
@@ -252,10 +359,12 @@
             comprar para ver prazos e valores de frete.
           </p>
           <p>
-            Também temos <strong>retirada em Campinas</strong>, com
-            agendamento pelo WhatsApp
-            <a href="https://wa.me/551931951955" target="_blank" rel="noreferrer">(19) 3195-1955</a>:
-            combinamos o dia e o horário com você.
+            Também temos <strong>retirada em Campinas</strong>: escolha a
+            opção "Retirada em Campinas (agendar pelo WhatsApp)" no
+            fechamento da compra, com frete R$ 0 e sem informar endereço de
+            entrega. Depois que o pagamento for aprovado, agendamos o dia e
+            o horário com você pelo WhatsApp
+            <a href="https://wa.me/551931951955" target="_blank" rel="noreferrer">(19) 3195-1955</a>.
           </p>
           <p>
             Pagamento pelo Mercado Pago: Pix, cartão em até 12x ou boleto.

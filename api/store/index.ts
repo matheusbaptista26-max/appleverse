@@ -1,27 +1,17 @@
-// GET /api/store — the owner's price overrides that replace catalog prices.
+// GET /api/store — price overrides. Since 2026-12-24 (audit M4) the
+// catalog is the only price source and the old price_overrides
+// adjustment is disabled, so this always returns an empty list: the
+// storefront, the static /produto/<id> pages and the Merchant Center
+// feed can never show different prices. Changing a price means editing
+// the catalog (src/catalog.ts + api/_catalog.ts), regenerating the
+// static pages/feed and republishing.
 
-import { ensureSchema, fail, getSql, type Req, type Res } from "../_lib.js";
+import { fail, type Req, type Res } from "../_lib.js";
 
 export default async function handler(req: Req, res: Res): Promise<void> {
   if (req.method !== "GET") {
     fail(res, 405, "Método não permitido.");
     return;
   }
-  try {
-    await ensureSchema();
-    const sql = getSql();
-    const rows = (await sql`
-      SELECT product_id, price_cents FROM price_overrides`) as {
-      product_id: string;
-      price_cents: number;
-    }[];
-    res.status(200).json({
-      priceOverrides: rows.map((r) => ({
-        productId: r.product_id,
-        priceCents: r.price_cents,
-      })),
-    });
-  } catch (e) {
-    fail(res, 500, e instanceof Error ? e.message : "Não foi possível carregar os preços.");
-  }
+  res.status(200).json({ priceOverrides: [] });
 }
