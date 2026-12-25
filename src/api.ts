@@ -86,7 +86,7 @@ export const api = {
       body: JSON.stringify(args),
     }),
 
-  getOrder: (args: { code: string; token?: string }) =>
+  getOrder: (args: { code: string; token?: string; paymentId?: string }) =>
     request<{ order: Order | null }>("/api/orders/get", {
       method: "POST",
       body: JSON.stringify(args),

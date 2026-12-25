@@ -285,6 +285,7 @@ function parseConfirmationRoute(): {
   code: string;
   token?: string;
   paymentApproved: boolean;
+  paymentId?: string;
 } | null {
   try {
     const url = new URL(window.location.href);
@@ -318,6 +319,7 @@ function parseConfirmationRoute(): {
       (externalReference === undefined || externalReference === code);
     return {
       code,
+      paymentId: mpParam("payment_id") ?? mpParam("collection_id"),
       token: url.searchParams.get("token") ?? hashToken ?? undefined,
       paymentApproved,
     };
@@ -1265,6 +1267,7 @@ export function App() {
         const data = await api.getOrder({
           code: confirmationRoute.code,
           token,
+          paymentId: confirmationRoute.paymentId,
         });
         if (!alive) return;
         setConfirmationOrder(data.order);
@@ -3783,7 +3786,8 @@ export function App() {
 }
 
 /* ---------- save your order confirmation (audit M2) ----------
-   There is no automatic confirmation e-mail: the customer saves/sends
+   Automatic order e-mails go out via Resend (order received + payment
+   approved); these buttons remain as a manual backup: the customer saves/sends
    the confirmation to themselves over WhatsApp or e-mail. The link is
    the canonical store URL with the order's personal access token, so
    it reopens the confirmation on another device — hence the warning

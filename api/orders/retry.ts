@@ -8,6 +8,7 @@ import {
   generateCheckoutLink,
   getSql,
   loadOrder,
+  notifyOrderCreated,
   optStr,
   parseBody,
   str,
@@ -41,6 +42,7 @@ export default async function handler(req: Req, res: Res): Promise<void> {
       SET status = 'aguardando_link', error = NULL, updated_at = now()
       WHERE code = ${code}`;
     const fresh = await generateCheckoutLink(code);
+    await notifyOrderCreated(code);
     res.status(200).json({ order: toOrder(fresh) });
   } catch (e) {
     fail(res, 400, e instanceof Error ? e.message : "Não foi possível tentar de novo.");

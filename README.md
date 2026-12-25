@@ -38,8 +38,18 @@ demais opções e sem exigir endereço de entrega (só nome, e-mail e
 telefone/WhatsApp). Depois que o pagamento é aprovado, o dia e o
 horário são agendados pelo WhatsApp da loja.
 
-**Confirmação do pedido:** não há e-mail automático de confirmação. Na
-página de confirmação e em "Meus pedidos" há botões para o cliente
+**E-mails automáticos (Resend, desde 25/12/2026):** ao criar o pedido
+(com link de pagamento pronto) o cliente recebe "Pedido recebido" com
+itens, total, link do Mercado Pago e link pessoal de confirmação; quando
+o pagamento é verificado como aprovado no servidor — pelo webhook
+`/api/orders/webhook` (notification_url da preferência) ou, como reserva,
+pelo retorno à página de confirmação — recebe "Pagamento aprovado" com
+os próximos passos e o prazo/retirada. Cada e-mail sai uma única vez por
+pedido (trava no banco + chave de idempotência do Resend). Remetente:
+`AppleVerse <pedidos@enviar.appleverse.com.br>` (domínio verificado no
+Resend), respostas para `contato@appleverse.com.br`. Sem a variável
+`RESEND_API_KEY` nenhum e-mail é enviado e o checkout segue normal. Na
+página de confirmação e em "Meus pedidos" continuam os botões para o cliente
 enviar o código e o link pessoal do pedido para o próprio WhatsApp ou
 e-mail e reabrir em outro aparelho; sem o link, a recuperação é pelo
 WhatsApp/e-mail da loja informando o código e os dados da compra.
@@ -87,6 +97,7 @@ Em **Settings → Environment Variables**, crie (ambiente **Production**):
 | `MERCADO_PAGO_ACCESS_TOKEN` | Access Token de **produção** da sua conta Mercado Pago |
 | `DATABASE_URL` | Preenchida pela integração do Neon (passo 3) |
 | `SITE_URL` | `https://appleverse.com.br` |
+| `RESEND_API_KEY` | Chave de API do Resend (e-mails automáticos de pedido) |
 
 Onde pegar o Access Token de produção: entre no Mercado Pago →
 **Seu negócio → Configurações → Integrações** (painel de desenvolvedor) →

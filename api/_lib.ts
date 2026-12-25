@@ -5,6 +5,7 @@
 
 import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
 import { COUPON_CODE, COUPON_RATE, PICKUP_OPTION, PICKUP_SHIPPING_LABEL, calcShipping, estimatedDeliveryDate, productById, shippingCharge } from "./_catalog.js";
+import { sendOrderCreatedEmail, sendOrderPaidEmail, type EmailOrder } from "./_email.js";
 
 export interface OrderItem {
   productId: string;
@@ -37,6 +38,11 @@ export interface OrderRow {
   init_point: string | null;
   error: string | null;
   created_at: string;
+  email_created_sent_at: string | null;
+  email_paid_sent_at: string | null;
+  payment_id: string | null;
+  payment_status: string | null;
+  paid_at: string | null;
 }
 
 export interface Order {
@@ -103,6 +109,18 @@ export function ensureSchema(): Promise<void> {
           created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
           updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
         )`;
+      /* Automatic e-mails (Resend, 2026-12-25): claim timestamps stop
+         the created/paid e-mails from going out twice for one order;
+         payment_* record the Mercado Pago payment verified server-side
+         (webhook or confirmation-page return). Added idempotently so
+         existing production rows keep working. */
+      await sql`
+        ALTER TABLE orders
+          ADD COLUMN IF NOT EXISTS email_created_sent_at TIMESTAMPTZ,
+          ADD COLUMN IF NOT EXISTS email_paid_sent_at TIMESTAMPTZ,
+          ADD COLUMN IF NOT EXISTS payment_id TEXT,
+          ADD COLUMN IF NOT EXISTS payment_status TEXT,
+          ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ`;
       /* price_overrides is legacy and disabled (2026-12-24, audit M4):
          the catalog is the only price source, so the table is no longer
          created or read. If it exists from before, its rows are ignored. */
@@ -305,6 +323,10 @@ export async function createPreference(order: {
         failure: `${siteUrl}/pedido/${order.code}`,
       },
       auto_return: "approved",
+      /* Server-to-server payment notifications: the webhook verifies the
+         payment against the MP API before sending the paid e-mail, so it
+         works even when the customer never returns to the site. */
+      notification_url: `${siteUrl}/api/orders/webhook`,
       statement_descriptor: "APPLEVERSE",
     }),
   });
@@ -358,12 +380,145 @@ export async function generateCheckoutLink(code: string): Promise<OrderRow> {
   return fresh;
 }
 
+
+/* ---------- automatic e-mails + payment verification ---------- */
+
+function toEmailOrder(row: OrderRow): EmailOrder {
+  let items: OrderItem[] = [];
+  try {
+    const parsed: unknown = JSON.parse(row.items_json);
+    if (Array.isArray(parsed)) items = parsed as OrderItem[];
+  } catch {
+    items = [];
+  }
+  return {
+    code: row.code,
+    items,
+    subtotalCents: row.subtotal_cents,
+    discountCents: row.discount_cents,
+    shippingCents: row.shipping_cents,
+    totalCents: row.total_cents,
+    shippingLabel: row.shipping_label,
+    customerName: row.customer_name,
+    customerEmail: row.customer_email,
+    accessToken: row.access_token,
+    initPoint: row.init_point,
+  };
+}
+
+/**
+ * Sends the "order received" e-mail exactly once per order. The claim
+ * (UPDATE ... WHERE email_created_sent_at IS NULL) runs before sending,
+ * so concurrent calls cannot duplicate it; a failed send releases the
+ * claim so a later retry (e.g. link regeneration) can try again.
+ * No-ops without RESEND_API_KEY and never throws into checkout.
+ */
+export async function notifyOrderCreated(code: string): Promise<void> {
+  if (!process.env.RESEND_API_KEY) return;
+  try {
+    await ensureSchema();
+    const sql = getSql();
+    const claimed = (await sql`
+      UPDATE orders SET email_created_sent_at = now(), updated_at = now()
+      WHERE code = ${code} AND email_created_sent_at IS NULL
+        AND status = 'link_pronto' AND init_point IS NOT NULL
+      RETURNING *`) as OrderRow[];
+    const row = claimed[0];
+    if (!row) return;
+    const sent = await sendOrderCreatedEmail(toEmailOrder(row));
+    if (!sent) {
+      await sql`
+        UPDATE orders SET email_created_sent_at = NULL, updated_at = now()
+        WHERE code = ${code}`;
+    }
+  } catch (e) {
+    console.error(
+      "E-mail de pedido criado não enviado:",
+      e instanceof Error ? e.message : "erro desconhecido",
+    );
+  }
+}
+
+/**
+ * Verifies a Mercado Pago payment server-side (never trusting browser
+ * query params): fetches the payment with the production token and only
+ * treats the order as paid when MP says approved, the external_reference
+ * is this order, the currency is BRL and the amount matches the order
+ * total. On approval, records the payment and sends the paid e-mail
+ * exactly once (same claim pattern as notifyOrderCreated).
+ * Returns the verified MP status, or null when it cannot be verified.
+ */
+export async function verifyAndNotifyPayment(
+  expectedCode: string | null,
+  paymentId: string,
+): Promise<string | null> {
+  const token = process.env.MERCADO_PAGO_ACCESS_TOKEN;
+  if (!token || !/^\d{1,30}$/.test(paymentId)) return null;
+  const res = await fetch(
+    `https://api.mercadopago.com/v1/payments/${paymentId}`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  if (!res.ok) return null;
+  const payment = (await res.json().catch(() => null)) as {
+    status?: string;
+    external_reference?: string;
+    transaction_amount?: number;
+    currency_id?: string;
+  } | null;
+  if (!payment?.status || !payment.external_reference) return null;
+  if (expectedCode && payment.external_reference !== expectedCode) return null;
+  const code = payment.external_reference;
+
+  await ensureSchema();
+  const sql = getSql();
+  await sql`
+    UPDATE orders
+    SET payment_id = ${paymentId}, payment_status = ${payment.status},
+        updated_at = now()
+    WHERE code = ${code}`;
+
+  if (payment.status !== "approved") return payment.status;
+
+  const row = await loadOrder(code);
+  if (!row) return payment.status;
+  const amountOk =
+    payment.currency_id === "BRL" &&
+    typeof payment.transaction_amount === "number" &&
+    Math.abs(payment.transaction_amount * 100 - row.total_cents) < 1;
+  if (!amountOk) {
+    console.error(
+      `Pagamento ${paymentId} aprovado mas valor/moeda não confere com o pedido ${code}; e-mail não enviado.`,
+    );
+    return payment.status;
+  }
+
+  await sql`
+    UPDATE orders SET paid_at = COALESCE(paid_at, now()), updated_at = now()
+    WHERE code = ${code}`;
+
+  if (!process.env.RESEND_API_KEY) return payment.status;
+  const claimed = (await sql`
+    UPDATE orders SET email_paid_sent_at = now(), updated_at = now()
+    WHERE code = ${code} AND email_paid_sent_at IS NULL
+    RETURNING *`) as OrderRow[];
+  const claimedRow = claimed[0];
+  if (!claimedRow) return payment.status;
+  const sent = await sendOrderPaidEmail(toEmailOrder(claimedRow));
+  if (!sent) {
+    await sql`
+      UPDATE orders SET email_paid_sent_at = NULL, updated_at = now()
+      WHERE code = ${code}`;
+  }
+  return payment.status;
+}
+
 /* ---------- tiny request/response helpers (no framework) ---------- */
 
 export interface Req {
   method?: string;
   body?: unknown;
   headers?: Record<string, string | string[] | undefined>;
+  query?: Record<string, string | string[] | undefined>;
 }
 
 export interface Res {

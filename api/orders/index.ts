@@ -7,6 +7,7 @@ import {
   ensureSchema,
   fail,
   generateCheckoutLink,
+  notifyOrderCreated,
   getSql,
   optStr,
   parseBody,
@@ -97,6 +98,10 @@ export default async function handler(req: Req, res: Res): Promise<void> {
       )`;
 
     const row = await generateCheckoutLink(code);
+    /* "Order received" e-mail (once per order, only with a payment
+       link). Awaited so the serverless function does not freeze before
+       Resend answers, but it never throws into checkout. */
+    await notifyOrderCreated(code);
     res.status(200).json({ order: toOrder(row), accessToken });
   } catch (e) {
     fail(res, 400, e instanceof Error ? e.message : "Não foi possível criar o pedido.");
