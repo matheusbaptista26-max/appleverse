@@ -1806,8 +1806,9 @@ export function App() {
                   {new Date(order.createdAt).toLocaleString("pt-BR")}. Esta
                   página é a confirmação oficial do seu pedido na AppleVerse
                   — o pagamento é concluído no Mercado Pago, na seção abaixo.
-                  Como não enviamos e-mail automático, guarde o código e o
-                  link do pedido usando os botões mais abaixo nesta página.
+                  Enviamos a confirmação para o seu e-mail. Guarde também o
+                  código e o link do pedido usando os botões mais abaixo
+                  nesta página.
                 </p>
                 <div className="mt-4 flex justify-center">
                   <OrderStatus order={order} />
@@ -2763,10 +2764,10 @@ export function App() {
       <section id="pedidos" className="mx-auto max-w-6xl px-4 pt-16 sm:px-6">
         <h2 className="text-3xl font-semibold tracking-tight">Meus pedidos</h2>
         <p className="mt-2 max-w-3xl leading-relaxed text-[var(--dim)]">
-          Seus pedidos ficam salvos neste navegador. Como não enviamos
-          e-mail automático de confirmação, guarde o código e o link de cada
-          pedido com os botões "Enviar para meu WhatsApp/e-mail" — assim você
-          reabre a confirmação em outro aparelho. Comprou em outro aparelho
+          Seus pedidos ficam salvos neste navegador e a confirmação de
+          cada um vai para o seu e-mail. Guarde também o código e o link de
+          cada pedido com os botões "Enviar para meu WhatsApp/e-mail" — assim
+          você reabre a confirmação em outro aparelho. Comprou em outro aparelho
           e perdeu o acesso? Fale com a loja pelo WhatsApp{" "}
           <a
             className="font-medium text-[var(--text)] underline-offset-4 hover:underline"
@@ -3846,9 +3847,9 @@ function SaveConfirmation({
     return (
       <div className="mt-3">
         <p className="mb-2 text-sm leading-relaxed text-[var(--dim)]">
-          Guarde o código <strong className="text-[var(--text)]">{order.code}</strong>{" "}
-          e o link deste pedido: não enviamos e-mail automático de
-          confirmação. Envie para você agora e reabra em qualquer aparelho.
+          Enviamos a confirmação para o seu e-mail. Guarde também o código{" "}
+          <strong className="text-[var(--text)]">{order.code}</strong> e o link
+          deste pedido: envie para você agora e reabra em qualquer aparelho.
         </p>
         {buttons}
       </div>
@@ -3863,8 +3864,8 @@ function SaveConfirmation({
         Guarde a confirmação do seu pedido
       </h2>
       <p className="mt-2 leading-relaxed text-[var(--dim)]">
-        Não enviamos e-mail automático de confirmação. Para não perder o
-        acesso ao pedido e ao link de pagamento, envie agora o código{" "}
+        Enviamos a confirmação para o seu e-mail. Para não perder o acesso
+        ao pedido e ao link de pagamento, envie também o código{" "}
         <strong className="text-[var(--text)]">{order.code}</strong> e o link
         pessoal desta página para o seu WhatsApp ou e-mail — assim você
         reabre a confirmação mesmo trocando de aparelho. Não compartilhe
