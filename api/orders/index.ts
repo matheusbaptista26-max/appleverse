@@ -3,12 +3,22 @@
 
 import { randomUUID } from "node:crypto";
 import {
+  GLOBAL_ORDER_RATE_LIMIT_BUCKET,
+  ORDER_EMAIL_LIMIT_PER_HOUR,
+  ORDER_GLOBAL_LIMIT_PER_HOUR,
+  ORDER_IP_LIMIT_PER_HOUR,
+  RateLimitError,
   buildOrderTotals,
+  clientIp,
+  consumeRateLimit,
+  emailRateLimitBucket,
   ensureSchema,
   fail,
+  failRateLimited,
   generateCheckoutLink,
   notifyOrderCreated,
   getSql,
+  ipRateLimitBucket,
   optStr,
   parseBody,
   str,
@@ -26,6 +36,16 @@ export default async function handler(req: Req, res: Res): Promise<void> {
   }
   try {
     await ensureSchema();
+    /* Rate limit (2026-12-25 audit): every attempt counts against the
+       caller's IP, valid or not. No identifiable IP = no IP bucket
+       (the per-e-mail and global caps below still apply). */
+    const ip = clientIp(req);
+    if (ip) {
+      await consumeRateLimit(
+        ipRateLimitBucket(ip),
+        ORDER_IP_LIMIT_PER_HOUR,
+      );
+    }
     const body = parseBody(req);
 
     const rawItems = body.items;
@@ -76,6 +96,19 @@ export default async function handler(req: Req, res: Res): Promise<void> {
       customer.cep,
     );
 
+    /* Only a fully validated order reaches here, so these caps count
+       real creations: per e-mail first, then the global ceiling that
+       protects the Resend quota. Checked BEFORE saving the order,
+       generating the payment link or sending any e-mail. */
+    await consumeRateLimit(
+      emailRateLimitBucket(customer.email),
+      ORDER_EMAIL_LIMIT_PER_HOUR,
+    );
+    await consumeRateLimit(
+      GLOBAL_ORDER_RATE_LIMIT_BUCKET,
+      ORDER_GLOBAL_LIMIT_PER_HOUR,
+    );
+
     const code = `AV-${Date.now().toString(36).toUpperCase()}${Math.floor(
       Math.random() * 1296,
     )
@@ -104,6 +137,12 @@ export default async function handler(req: Req, res: Res): Promise<void> {
     await notifyOrderCreated(code);
     res.status(200).json({ order: toOrder(row), accessToken });
   } catch (e) {
+    if (e instanceof RateLimitError) {
+      /* 429 + Retry-After; the checkout shows the message and keeps
+         the bag intact (it only clears on success). */
+      failRateLimited(res, e);
+      return;
+    }
     fail(res, 400, e instanceof Error ? e.message : "Não foi possível criar o pedido.");
   }
 }

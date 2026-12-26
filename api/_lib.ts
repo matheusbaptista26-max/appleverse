@@ -3,6 +3,7 @@
 // preference call. The Access Token is read ONLY from the MERCADO_PAGO_ACCESS_TOKEN
 // environment variable (set in the Vercel dashboard) — it never ships in code.
 
+import { createHash } from "node:crypto";
 import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
 import { COUPON_CODE, COUPON_RATE, PICKUP_OPTION, PICKUP_SHIPPING_LABEL, calcShipping, estimatedDeliveryDate, productById, shippingCharge } from "./_catalog.js";
 import { sendOrderCreatedEmail, sendOrderPaidEmail, type EmailOrder } from "./_email.js";
@@ -124,6 +125,22 @@ export function ensureSchema(): Promise<void> {
       /* price_overrides is legacy and disabled (2026-12-24, audit M4):
          the catalog is the only price source, so the table is no longer
          created or read. If it exists from before, its rows are ignored. */
+      /* Rate-limit counters (2026-12-25 audit): POST /api/orders sends a
+         Resend e-mail to whatever address is typed, so order creation
+         and link regeneration are capped per hour (see consumeRateLimit
+         below). Buckets hold only sha256 hashes of IP/e-mail/order code
+         — never the raw values. Old windows are pruned here on cold
+         start and opportunistically on the first hit of a new window. */
+      await sql`
+        CREATE TABLE IF NOT EXISTS rate_limit_counters (
+          bucket TEXT NOT NULL,
+          window_start TIMESTAMPTZ NOT NULL,
+          attempts INTEGER NOT NULL DEFAULT 0,
+          PRIMARY KEY (bucket, window_start)
+        )`;
+      await sql`
+        DELETE FROM rate_limit_counters
+        WHERE window_start < now() - interval '48 hours'`;
     })();
   }
   return schemaReady;
@@ -510,6 +527,166 @@ export async function verifyAndNotifyPayment(
       WHERE code = ${code}`;
   }
   return payment.status;
+}
+
+/* ---------- rate limit (order creation / link regeneration) ---------- */
+
+/* Hourly fixed-window caps (2026-12-25 audit). Creating an order sends a
+   Resend e-mail to the typed address, so without caps anyone could burn
+   the free Resend quota (100/day), spam third parties and wreck the
+   sending domain's reputation. Limits are generous for a real shopper
+   (who creates one order) and only bite on abuse:
+   - 10 POST /api/orders attempts/hour per IP (every attempt counts,
+     valid or not, so probing is capped too);
+   - 3 order creations/hour per e-mail (checked after full validation,
+     before saving the order / generating the link / sending e-mail);
+   - 30 order creations/hour globally (protects the Resend quota even
+     from many IPs/e-mails at once);
+   - 10 link regenerations/hour per order code on /api/orders/retry.
+   Counters live in Neon (shared across serverless instances, unlike an
+   in-memory map) and buckets store only sha256 hashes. */
+export const ORDER_IP_LIMIT_PER_HOUR = 10;
+export const ORDER_EMAIL_LIMIT_PER_HOUR = 3;
+export const ORDER_GLOBAL_LIMIT_PER_HOUR = 30;
+export const RETRY_LIMIT_PER_HOUR = 10;
+
+export const RATE_LIMIT_MESSAGE =
+  "Muitos pedidos em pouco tempo. Aguarde alguns minutos e tente novamente, ou chame no WhatsApp (19) 3195-1955.";
+
+export class RateLimitError extends Error {
+  readonly retryAfterSeconds: number;
+  constructor(retryAfterSeconds: number) {
+    super(RATE_LIMIT_MESSAGE);
+    this.name = "RateLimitError";
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
+function sha256Hex(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+export function ipRateLimitBucket(ip: string): string {
+  return `orders:ip:${sha256Hex(ip.trim().toLowerCase())}`;
+}
+
+export function emailRateLimitBucket(email: string): string {
+  return `orders:email:${sha256Hex(email.trim().toLowerCase())}`;
+}
+
+export const GLOBAL_ORDER_RATE_LIMIT_BUCKET = "orders:global";
+
+export function retryRateLimitBucket(code: string): string {
+  return `orders:retry:${sha256Hex(code.trim().toUpperCase())}`;
+}
+
+/**
+ * Client IP from Vercel's headers: x-real-ip first, else the first entry
+ * of x-forwarded-for. Returns null when no plausible IP is present, in
+ * which case the caller skips the per-IP bucket (the e-mail and global
+ * caps still apply) instead of lumping everyone into one bucket.
+ */
+export function clientIp(req: Req): string | null {
+  const headers = req.headers ?? {};
+  const get = (name: string): string | undefined => {
+    for (const [key, value] of Object.entries(headers)) {
+      if (key.toLowerCase() === name) {
+        return Array.isArray(value) ? value[0] : value;
+      }
+    }
+    return undefined;
+  };
+  const candidates = [
+    get("x-real-ip"),
+    get("x-forwarded-for")?.split(",")[0],
+  ];
+  for (const candidate of candidates) {
+    const ip = candidate?.trim() ?? "";
+    if (
+      ip.length >= 3 &&
+      ip.length <= 45 &&
+      /^[0-9a-fA-F:.]+$/.test(ip) &&
+      (ip.includes(".") || ip.includes(":"))
+    ) {
+      return ip;
+    }
+  }
+  return null;
+}
+
+/** Fixed clock-hour window (UTC) containing `now`, plus Retry-After. */
+export function rateLimitWindow(now: Date): {
+  windowStartIso: string;
+  retryAfterSeconds: number;
+} {
+  const start = new Date(now);
+  start.setUTCMinutes(0, 0, 0);
+  const next = start.getTime() + 60 * 60 * 1000;
+  return {
+    windowStartIso: start.toISOString(),
+    retryAfterSeconds: Math.max(1, Math.ceil((next - now.getTime()) / 1000)),
+  };
+}
+
+/** Atomically increments a bucket counter; returns the new attempt count. */
+export type RateLimitIncrement = (
+  bucket: string,
+  windowStartIso: string,
+) => Promise<number>;
+
+async function incrementCounterInDb(
+  bucket: string,
+  windowStartIso: string,
+): Promise<number> {
+  await ensureSchema();
+  const sql = getSql();
+  /* Single atomic upsert: parallel requests cannot slip past the cap
+     the way a read-then-write check would allow. */
+  const rows = (await sql`
+    INSERT INTO rate_limit_counters (bucket, window_start, attempts)
+    VALUES (${bucket}, ${windowStartIso}::timestamptz, 1)
+    ON CONFLICT (bucket, window_start)
+    DO UPDATE SET attempts = rate_limit_counters.attempts + 1
+    RETURNING attempts`) as { attempts: number }[];
+  const attempts = rows[0]?.attempts ?? 1;
+  if (attempts === 1) {
+    /* First hit of a new window for this bucket: prune old windows so
+       the table stays tiny. Best-effort — never block an order on it. */
+    try {
+      await sql`
+        DELETE FROM rate_limit_counters
+        WHERE window_start < ${windowStartIso}::timestamptz - interval '48 hours'`;
+    } catch {
+      /* ignore: ensureSchema also prunes on cold start */
+    }
+  }
+  return attempts;
+}
+
+/**
+ * Counts one attempt against `bucket` and throws RateLimitError when it
+ * exceeds `limit` attempts in the current clock hour. The increment
+ * happens even for the rejected attempt, so the bucket stays blocked
+ * until the window rolls over. `increment`/`now` are injectable only so
+ * the limit logic can be simulated in tests without touching Neon.
+ */
+export async function consumeRateLimit(
+  bucket: string,
+  limit: number,
+  opts?: { now?: Date; increment?: RateLimitIncrement },
+): Promise<void> {
+  const { windowStartIso, retryAfterSeconds } = rateLimitWindow(
+    opts?.now ?? new Date(),
+  );
+  const increment = opts?.increment ?? incrementCounterInDb;
+  const attempts = await increment(bucket, windowStartIso);
+  if (attempts > limit) throw new RateLimitError(retryAfterSeconds);
+}
+
+/** 429 with the friendly pt-BR message and a Retry-After header. */
+export function failRateLimited(res: Res, error: RateLimitError): void {
+  res.setHeader("Retry-After", String(error.retryAfterSeconds));
+  fail(res, 429, error.message);
 }
 
 /* ---------- tiny request/response helpers (no framework) ---------- */

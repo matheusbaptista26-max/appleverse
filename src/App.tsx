@@ -3803,22 +3803,36 @@ function SaveConfirmation({
   token?: string;
   compact?: boolean;
 }) {
+  const publicLink = `https://appleverse.com.br/pedido/${order.code}`;
   const link =
-    `https://appleverse.com.br/pedido/${order.code}` +
-    (token ? `?token=${encodeURIComponent(token)}` : "");
-  const message = [
+    publicLink + (token ? `?token=${encodeURIComponent(token)}` : "");
+  const summary = [
     `Confirmação do meu pedido AppleVerse ${order.code}`,
     order.items
       .map((i) => `${i.qty}x ${i.name} ${i.storage} ${i.color}`)
       .join("; "),
     `Total: ${BRLCents(order.totalCents)}`,
     order.shippingLabel,
+  ];
+  const paymentLine = order.initPoint
+    ? [`Link de pagamento no Mercado Pago: ${order.initPoint}`]
+    : [];
+  /* The tokenized link stays in the customer's own e-mail/browser: the
+     WhatsApp share URL would carry the access token in its query string
+     (logs/referrers, forwarding), so WhatsApp gets only the tokenless
+     order URL and code. */
+  const message = [
+    ...summary,
     `Link do pedido (pessoal, não compartilhe): ${link}`,
-    ...(order.initPoint
-      ? [`Link de pagamento no Mercado Pago: ${order.initPoint}`]
-      : []),
+    ...paymentLine,
   ].join("\n");
-  const whatsappHref = `https://api.whatsapp.com/send?text=${encodeURIComponent(message)}`;
+  const whatsappMessage = [
+    ...summary,
+    `Acompanhar pedido: ${publicLink}`,
+    "O link pessoal de acesso ao pedido foi enviado para o meu e-mail.",
+    ...paymentLine,
+  ].join("\n");
+  const whatsappHref = `https://api.whatsapp.com/send?text=${encodeURIComponent(whatsappMessage)}`;
   const emailHref =
     `mailto:${order.customerEmail}` +
     `?subject=${encodeURIComponent(`Confirmação do pedido AppleVerse ${order.code}`)}` +

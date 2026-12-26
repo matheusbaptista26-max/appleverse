@@ -2,15 +2,20 @@
 // that does not have one yet (owner of the order = holder of its token).
 
 import {
+  RETRY_LIMIT_PER_HOUR,
+  RateLimitError,
   canAccessOrder,
+  consumeRateLimit,
   ensureSchema,
   fail,
+  failRateLimited,
   generateCheckoutLink,
   getSql,
   loadOrder,
   notifyOrderCreated,
   optStr,
   parseBody,
+  retryRateLimitBucket,
   str,
   toOrder,
   type Req,
@@ -36,6 +41,13 @@ export default async function handler(req: Req, res: Res): Promise<void> {
       res.status(200).json({ order: toOrder(row) });
       return;
     }
+    /* Rate limit (2026-12-25 audit): cap link regenerations per order
+       code (the token check above already passed) before regenerating
+       the link or re-sending the order e-mail. */
+    await consumeRateLimit(
+      retryRateLimitBucket(code),
+      RETRY_LIMIT_PER_HOUR,
+    );
     const sql = getSql();
     await sql`
       UPDATE orders
@@ -45,6 +57,10 @@ export default async function handler(req: Req, res: Res): Promise<void> {
     await notifyOrderCreated(code);
     res.status(200).json({ order: toOrder(fresh) });
   } catch (e) {
+    if (e instanceof RateLimitError) {
+      failRateLimited(res, e);
+      return;
+    }
     fail(res, 400, e instanceof Error ? e.message : "Não foi possível tentar de novo.");
   }
 }
