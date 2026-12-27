@@ -2,6 +2,7 @@
 // the order in Postgres and creates the Mercado Pago Checkout Pro link.
 
 import { randomUUID } from "node:crypto";
+import { consolidateQtyLines, qtyLimitError } from "../_catalog.js";
 import {
   GLOBAL_ORDER_RATE_LIMIT_BUCKET,
   ORDER_EMAIL_LIMIT_PER_HOUR,
@@ -89,8 +90,17 @@ export default async function handler(req: Req, res: Res): Promise<void> {
     }
     const coupon = optStr(body.coupon, 30);
 
+    /* Quantity caps (audit 2026-12-26, M3): consolidate duplicate
+       lines, then cap at 3 units per product and 5 units per order.
+       Rejected here — before saving, payment link or e-mail — with a
+       friendly message pointing bigger orders to WhatsApp. Freight
+       and free PAC are unchanged for orders within the caps. */
+    const consolidatedItems = consolidateQtyLines(items);
+    const qtyError = qtyLimitError(consolidatedItems);
+    if (qtyError) throw new Error(qtyError);
+
     const totals = buildOrderTotals(
-      items,
+      consolidatedItems,
       coupon,
       shippingOptionId,
       customer.cep,

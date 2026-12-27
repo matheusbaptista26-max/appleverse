@@ -132,6 +132,13 @@
       a:hover {
         text-decoration: underline;
       }
+      code {
+        background: var(--bg);
+        border-radius: 0.375rem;
+        padding: 0.1rem 0.35rem;
+        font-size: 0.92em;
+        overflow-wrap: anywhere;
+      }
       footer {
         margin-top: 1.5rem;
         padding: 1.5rem 0.25rem 0;
@@ -172,7 +179,7 @@
           MATHEUS BAPTISTA FERREIRA, CNPJ 70.579.862/0001-04, controladora dos
           dados — trata os seus dados pessoais, conforme a Lei Geral de
           Proteção de Dados (LGPD, Lei nº 13.709/2018). Versão vigente desde
-          16 de dezembro de 2026.
+          26 de dezembro de 2026.
         </p>
 
         <h2>Dados que coletamos</h2>
@@ -193,9 +200,17 @@
             das mensagens que você nos envia pelos canais de atendimento.
           </li>
           <li>
+            Segurança e limite de tentativas: para evitar abuso na criação de
+            pedidos e no envio de e-mails, processamos o endereço IP da
+            conexão e o e-mail informado. Nos contadores desse limite
+            guardamos apenas um hash (resumo criptográfico) do IP, do e-mail
+            e do código do pedido — não os valores originais.
+          </li>
+          <li>
             Dados de navegação e cookies: informações técnicas e de uso do
             site, coletadas por cookies de análise e publicidade apenas com o
-            seu consentimento (veja a seção de cookies abaixo).
+            seu consentimento (veja a seção de cookies e armazenamento local
+            abaixo).
           </li>
         </ul>
 
@@ -203,8 +218,9 @@
         <ul>
           <li>
             <strong>Execução de contrato:</strong> processar o pedido e o
-            pagamento, entregar o produto, atender trocas, devoluções e
-            suporte da compra.
+            pagamento, enviar os e-mails automáticos do pedido (confirmação e
+            pagamento aprovado), entregar o produto, atender trocas,
+            devoluções e suporte da compra.
           </li>
           <li>
             <strong>Obrigação legal e fiscal:</strong> emitir nota fiscal,
@@ -213,8 +229,9 @@
           </li>
           <li>
             <strong>Legítimo interesse:</strong> segurança da loja, prevenção
-            a fraudes e melhoria do atendimento, sempre respeitando os seus
-            direitos.
+            a fraudes e a abuso (incluindo o limite de tentativas de criação
+            de pedidos e de envio de e-mails) e melhoria do atendimento,
+            sempre respeitando os seus direitos.
           </li>
           <li>
             <strong>Consentimento:</strong> cookies de análise e publicidade
@@ -224,38 +241,93 @@
         </ul>
         <p>Não vendemos seus dados pessoais.</p>
 
-        <h2>Cookies e consentimento</h2>
+        <h2>Cookies e armazenamento local</h2>
         <p>
-          Usamos cookies essenciais ao funcionamento da loja (como guardar a
-          sacola e a sua escolha sobre cookies) e, apenas com o seu aceite no
-          banner de cookies, cookies de análise e publicidade de terceiros: o
+          Apenas com o seu aceite no banner de cookies usamos cookies de
+          análise e publicidade de terceiros: o
           <strong>Google Analytics</strong> (medição de visitas e uso do
           site), o <strong>Google Ads</strong> (medição de conversões e
           publicidade), carregados pelo Google Tag Manager, e o
           <strong>Google Avaliações do Consumidor</strong> (pesquisa de
-          satisfação após a compra, exibida na confirmação do pedido). Se você
-          recusar, nenhuma dessas ferramentas é carregada e a loja e o
-          checkout funcionam normalmente. A sua escolha fica guardada no seu
+          satisfação após a compra, exibida na confirmação do pedido). Na
+          página de confirmação do pedido (/pedido/…), nenhuma tag de
+          análise ou publicidade do Google carrega — nem Google Analytics,
+          nem Tag Manager, nem Google Ads, sem exceção, mesmo com o seu
+          aceite; inclusive a medição de conversão de compra aprovada do
+          Google Ads não funciona ali. Com o seu aceite, apenas a pesquisa
+          das Avaliações do Consumidor pode funcionar ali. Se você recusar,
+          nenhuma dessas ferramentas é carregada e a loja e o checkout
+          funcionam normalmente. A sua escolha fica guardada no seu
           navegador. Para revogar o consentimento, limpe os cookies e dados
           do navegador (o banner volta a aparecer) ou fale com a gente pelo
           canal de privacidade abaixo.
         </p>
+        <p>
+          Além dos cookies, a loja guarda algumas informações no
+          armazenamento local do seu navegador (localStorage), que ficam só
+          no seu aparelho e não são enviadas para a loja:
+        </p>
+        <ul>
+          <li><code>av-cart</code> — os itens da sua sacola.</li>
+          <li><code>av-favs</code> — os produtos que você marcou como favoritos.</li>
+          <li>
+            <code>av-order-credentials</code> — o código e o link pessoal de
+            acesso dos pedidos feitos neste navegador, para você reabrir a
+            confirmação em “Meus pedidos”.
+          </li>
+          <li><code>av-cookie-consent</code> — a sua escolha no banner de cookies (aceitar ou recusar).</li>
+        </ul>
+        <p>
+          Essas informações ficam no navegador até você limpar os dados do
+          site nas configurações do navegador. Ao limpar, a sacola, os
+          favoritos e o acesso salvo aos pedidos neste navegador são
+          apagados (o link pessoal enviado ao seu e-mail continua
+          funcionando) e o banner de cookies volta a aparecer.
+        </p>
 
         <h2>Com quem compartilhamos</h2>
         <p>
-          Compartilhamos apenas o necessário com quem viabiliza a compra: o
-          Mercado Pago (processamento do pagamento), os Correios ou a
-          transportadora (entrega), o Google (Analytics, Ads, Avaliações do
-          Consumidor e Tag Manager, nos termos da seção de cookies) e
-          prestadores de hospedagem e tecnologia que mantêm a loja no ar. Cada
-          um trata os dados conforme a própria política de privacidade.
+          Compartilhamos apenas o necessário com os provedores que viabilizam
+          a compra e o funcionamento da loja:
         </p>
+        <ul>
+          <li>
+            <strong>Vercel</strong> — hospedagem do site e das funções do
+            servidor que processam os pedidos.
+          </li>
+          <li>
+            <strong>Neon</strong> — banco de dados onde ficam os pedidos e
+            os contadores do limite de tentativas (só com hashes, como
+            descrito acima).
+          </li>
+          <li>
+            <strong>Resend</strong> — envio dos e-mails automáticos do
+            pedido; recebe seu nome, e-mail, itens, valores, código do
+            pedido, o link pessoal de confirmação e o link de pagamento.
+          </li>
+          <li>
+            <strong>Mercado Pago</strong> — processamento do pagamento;
+            recebe o valor, a descrição dos itens, o código do pedido e o
+            seu e-mail.
+          </li>
+          <li>
+            <strong>Correios ou transportadora</strong> — entrega do
+            produto, com nome e endereço de entrega.
+          </li>
+          <li>
+            <strong>Google</strong> — Analytics, Ads, Avaliações do
+            Consumidor e Tag Manager, somente com o seu consentimento, nos
+            termos da seção de cookies acima.
+          </li>
+        </ul>
+        <p>Cada provedor trata os dados conforme a própria política de privacidade.</p>
 
         <h2>Transferência internacional</h2>
         <p>
-          O Google e o Mercado Pago podem processar e armazenar dados fora do
-          Brasil, nos países onde mantêm sua infraestrutura, conforme as
-          políticas deles e as salvaguardas previstas na LGPD.
+          A Vercel, a Neon, a Resend, o Google e o Mercado Pago podem
+          processar e armazenar dados fora do Brasil, nos países onde mantêm
+          sua infraestrutura, conforme as políticas deles e as salvaguardas
+          previstas na LGPD.
         </p>
 
         <h2>Por quanto tempo guardamos</h2>
@@ -269,8 +341,12 @@
             resolver a solicitação e cumprir obrigações legais.
           </li>
           <li>
-            Cookies e consentimento: até expirarem, você revogar o aceite ou
-            limpar os dados do navegador.
+            Contadores do limite de tentativas (hashes de IP, e-mail e
+            código do pedido): por cerca de 48 horas, depois são apagados.
+          </li>
+          <li>
+            Cookies, consentimento e armazenamento local: até expirarem,
+            você revogar o aceite ou limpar os dados do navegador.
           </li>
         </ul>
         <p>
@@ -282,10 +358,12 @@
         <p>
           Adotamos medidas técnicas e organizacionais razoáveis para proteger
           os dados contra acesso não autorizado, com acesso restrito às
-          informações dos pedidos. A loja é destinada a pessoas maiores de 18
-          anos e capazes de contratar; não coletamos intencionalmente dados de
-          menores — se isso acontecer, o responsável pode pedir a exclusão
-          pelo canal abaixo.
+          informações dos pedidos. O link de confirmação enviado ao seu
+          e-mail é pessoal: quem tiver esse link acessa os dados do pedido,
+          por isso não o compartilhe. A loja é destinada a pessoas maiores
+          de 18 anos e capazes de contratar; não coletamos intencionalmente
+          dados de menores — se isso acontecer, o responsável pode pedir a
+          exclusão pelo canal abaixo.
         </p>
 
         <h2>Seus direitos (LGPD)</h2>

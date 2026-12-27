@@ -4,12 +4,15 @@ import {
   COUPON_CODE,
   COUPON_RATE,
   FREE_PAC_THRESHOLD,
+  MAX_QTY_PER_ORDER,
+  MAX_QTY_PER_PRODUCT,
   PICKUP_OPTION,
   PRODUCTS,
   calcShipping,
   confirmedSpecs,
   isPickupShippingLabel,
   productById,
+  qtyLimitError,
   shippingCharge,
   type Product,
   type ShipInfo,
@@ -82,17 +85,17 @@ const BRL = (v: number) =>
   v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const BRLCents = (c: number) => BRL(c / 100);
 
-/* Google Ads "Compra" conversion (conta 342-045-5344). The global tag
-   AW-18626422189 loads only after cookie consent (loadGoogleTags). The conversion fires ONLY on
-   the order confirmation page (/pedido/<code>) when the Mercado Pago
-   return reports an approved payment (status / collection_status =
-   "approved" in the back_url query string) — never at order creation,
-   so abandoning checkout no longer counts as a purchase. Value is the
-   real order total from the server (products + shipping − coupon
-   discount) in BRL and transaction_id is the order code. A per-order
-   localStorage flag (plus an in-memory set) prevents firing twice for
-   the same order across reloads and revisits. */
-const ADS_CONVERSION_SEND_TO = "AW-18626422189/nYPfCI-djckdEK3L4rFF";
+/* Google tags — GA4, Google Tag Manager and the Google Ads tag
+   (AW-18626422189, conta 342-045-5344) — load only after cookie
+   consent (loadGoogleTags) and NEVER on the order confirmation route
+   (/pedido/<code>): no exception. In particular the Google Ads
+   "Compra" conversion does NOT fire on that page anymore (explicit
+   owner decision, audit 2026-12-26 M1): the order's personal token
+   arrives in that URL, so no Google analytics/advertising tag may
+   load there, even though that means an approved purchase is not
+   measured by the Ads tag on /pedido/*. The only purchase-adjacent
+   signal left is the GA4 "pedido_criado" event at order creation
+   (trackOrderCreated), outside the order route. */
 const GA4_MEASUREMENT_ID = "G-QHWZN58M7J";
 /* Consentimento de cookies (LGPD/ANPD): Google Analytics (GA4), Google
    Tag Manager, tag do Google Ads e Google Avaliações do Consumidor só
@@ -117,8 +120,31 @@ function hasCookieConsent(): boolean {
 }
 
 let googleTagsLoaded = false;
+
+/* Order confirmation route (/pedido/<code>, ?pedido=<code> or
+   #/pedido/<code>): the personal access token arrives in this URL
+   (e-mail link), so GA4/GTM/Google Ads page tags must never load
+   here — their page_view would carry the full URL. The token is
+   stripped from the address bar as soon as it is read
+   (parseConfirmationRoute) and this route also gets noindex. There
+   is NO exception: GA4, GTM and the Google Ads tag never load here
+   and no analytics/advertising event fires from this route — the
+   approved-purchase Ads conversion included. */
+function isOrderRoute(): boolean {
+  try {
+    const url = new URL(window.location.href);
+    return (
+      /\/pedido\//.test(url.pathname) ||
+      !!url.searchParams.get("pedido") ||
+      /^#\/?pedido\//.test(url.hash)
+    );
+  } catch {
+    return false;
+  }
+}
+
 function loadGoogleTags() {
-  if (googleTagsLoaded || !hasCookieConsent()) return;
+  if (googleTagsLoaded || !hasCookieConsent() || isOrderRoute()) return;
   googleTagsLoaded = true;
   const w = window as unknown as {
     dataLayer?: unknown[];
@@ -145,48 +171,18 @@ function loadGoogleTags() {
   );
 }
 
-const firedConversions = new Set<string>();
 const firedOrderCreated = new Set<string>();
 
 function gtagEvent(name: string, params: Record<string, unknown>) {
-  /* Sem aceite de cookies, nenhum evento de analytics/publicidade sai. */
-  if (!hasCookieConsent()) return;
+  /* Sem aceite de cookies, nenhum evento de analytics/publicidade sai.
+     Na rota do pedido (/pedido/*) também não sai nada — sem exceção:
+     nenhuma tag do Google (GA4, GTM ou Ads) carrega ali. */
+  if (!hasCookieConsent() || isOrderRoute()) return;
   loadGoogleTags();
   const w = window as unknown as {
     gtag?: (...args: unknown[]) => void;
   };
   w.gtag?.("event", name, params);
-}
-
-function trackAdsConversion(order: { code: string; totalCents: number }) {
-  if (!hasCookieConsent()) return;
-  if (firedConversions.has(order.code)) return;
-  const storageKey = `av-ads-conversion-${order.code}`;
-  try {
-    if (localStorage.getItem(storageKey)) {
-      firedConversions.add(order.code);
-      return;
-    }
-  } catch {
-    /* localStorage unavailable: the in-memory set still dedupes */
-  }
-  firedConversions.add(order.code);
-  try {
-    gtagEvent("conversion", {
-      send_to: ADS_CONVERSION_SEND_TO,
-      value: order.totalCents / 100,
-      currency: "BRL",
-      transaction_id: order.code,
-    });
-    try {
-      localStorage.setItem(storageKey, "1");
-    } catch {
-      /* ignore */
-    }
-  } catch {
-    firedConversions.delete(order.code);
-    /* analytics must never break the confirmation page */
-  }
 }
 
 /* Secondary observation signal only: an order was created and its
@@ -317,10 +313,35 @@ function parseConfirmationRoute(): {
     const paymentApproved =
       paymentStatus === "approved" &&
       (externalReference === undefined || externalReference === code);
+    const token = url.searchParams.get("token") ?? hashToken ?? undefined;
+    if (token) {
+      /* The token is the order's only credential: remove it from the
+         address bar (history.replaceState) as soon as it is read, so
+         it does not linger in history, screenshots, shared URLs or
+         any analytics page_view. The caller keeps it in memory and
+         saves it to av-order-credentials, so the e-mail link and
+         "Meus pedidos" keep working after a reload. */
+      try {
+        const clean = new URL(window.location.href);
+        clean.searchParams.delete("token");
+        if (hashQuery && hashParams) {
+          hashParams.delete("token");
+          const rest = hashParams.toString();
+          clean.hash = `#/${hashPath ?? ""}${rest ? `?${rest}` : ""}`;
+        }
+        window.history.replaceState(
+          null,
+          "",
+          clean.pathname + clean.search + clean.hash,
+        );
+      } catch {
+        /* if the URL cannot be rewritten, the in-memory token still works */
+      }
+    }
     return {
       code,
       paymentId: mpParam("payment_id") ?? mpParam("collection_id"),
-      token: url.searchParams.get("token") ?? hashToken ?? undefined,
+      token,
       paymentApproved,
     };
   } catch {
@@ -530,7 +551,7 @@ const InstagramIcon = () => (
 const INSTAGRAM_LINK = "https://www.instagram.com/apple__verse";
 
 const inputCls =
-  "w-full rounded-2xl border border-[#d2d2d7] bg-white px-4 py-3 text-base outline-none transition placeholder:text-[#86868b] focus:border-[var(--accent)] focus:ring-4 focus:ring-[var(--accent)]/10";
+  "w-full rounded-2xl border border-[#d2d2d7] bg-white px-4 py-3 text-base outline-none transition placeholder:text-[#6e6e73] focus:border-[var(--accent)] focus:ring-4 focus:ring-[var(--accent)]/10";
 const btnPrimary =
   "inline-flex items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-7 py-3 text-[15px] font-semibold text-[var(--on-accent)] shadow-[0_8px_20px_rgba(122,31,51,0.22)] transition hover:brightness-110 active:scale-[0.98] disabled:opacity-50";
 const btnSoft =
@@ -751,6 +772,8 @@ function LegalSection({
 
 const legalH3 = "pt-2 text-base font-bold text-[var(--text)]";
 const legalUl = "list-disc space-y-1 pl-5";
+const legalCode =
+  "rounded-md bg-[#f5f5f7] px-1.5 py-0.5 text-[0.92em] [overflow-wrap:anywhere]";
 
 function LegalSections() {
   useEffect(() => {
@@ -1029,7 +1052,7 @@ function LegalSections() {
           Esta política explica como a AppleVerse — operada por{" "}
           {COMPANY.legalName}, CNPJ {COMPANY.cnpj}, controladora dos dados —
           trata os seus dados pessoais, conforme a Lei Geral de Proteção de
-          Dados (LGPD, Lei nº 13.709/2018). Versão vigente desde 16 de
+          Dados (LGPD, Lei nº 13.709/2018). Versão vigente desde 26 de
           dezembro de 2026.
         </p>
         <h3 className={legalH3}>Dados que coletamos</h3>
@@ -1051,9 +1074,17 @@ function LegalSections() {
             atendimento.
           </li>
           <li>
+            Segurança e limite de tentativas: para evitar abuso na criação
+            de pedidos e no envio de e-mails, processamos o endereço IP da
+            conexão e o e-mail informado. Nos contadores desse limite
+            guardamos apenas um hash (resumo criptográfico) do IP, do
+            e-mail e do código do pedido — não os valores originais.
+          </li>
+          <li>
             Dados de navegação e cookies: informações técnicas e de uso do
             site, coletadas por cookies de análise e publicidade apenas
-            com o seu consentimento (veja a seção de cookies abaixo).
+            com o seu consentimento (veja a seção de cookies e
+            armazenamento local abaixo).
           </li>
         </ul>
         <h3 className={legalH3}>Finalidades e bases legais</h3>
@@ -1062,8 +1093,9 @@ function LegalSections() {
             <strong className="text-[var(--text)]">
               Execução de contrato:
             </strong>{" "}
-            processar o pedido e o pagamento, entregar o produto, atender
-            trocas, devoluções e suporte da compra.
+            processar o pedido e o pagamento, enviar os e-mails automáticos
+            do pedido (confirmação e pagamento aprovado), entregar o
+            produto, atender trocas, devoluções e suporte da compra.
           </li>
           <li>
             <strong className="text-[var(--text)]">
@@ -1076,8 +1108,10 @@ function LegalSections() {
             <strong className="text-[var(--text)]">
               Legítimo interesse:
             </strong>{" "}
-            segurança da loja, prevenção a fraudes e melhoria do
-            atendimento, sempre respeitando os seus direitos.
+            segurança da loja, prevenção a fraudes e a abuso (incluindo o
+            limite de tentativas de criação de pedidos e de envio de
+            e-mails) e melhoria do atendimento, sempre respeitando os seus
+            direitos.
           </li>
           <li>
             <strong className="text-[var(--text)]">Consentimento:</strong>{" "}
@@ -1086,12 +1120,10 @@ function LegalSections() {
           </li>
         </ul>
         <p>Não vendemos seus dados pessoais.</p>
-        <h3 className={legalH3}>Cookies e consentimento</h3>
+        <h3 className={legalH3}>Cookies e armazenamento local</h3>
         <p>
-          Usamos cookies essenciais ao funcionamento da loja (como guardar
-          a sacola e a sua escolha sobre cookies) e, apenas com o seu
-          aceite no banner de cookies, cookies de análise e publicidade de
-          terceiros: o{" "}
+          Apenas com o seu aceite no banner de cookies usamos cookies de
+          análise e publicidade de terceiros: o{" "}
           <strong className="text-[var(--text)]">Google Analytics</strong>{" "}
           (medição de visitas e uso do site), o{" "}
           <strong className="text-[var(--text)]">Google Ads</strong>{" "}
@@ -1101,27 +1133,100 @@ function LegalSections() {
             Google Avaliações do Consumidor
           </strong>{" "}
           (pesquisa de satisfação após a compra, exibida na confirmação do
-          pedido). Se você recusar, nenhuma dessas ferramentas é carregada
-          e a loja e o checkout funcionam normalmente. A sua escolha fica
-          guardada no seu navegador. Para revogar o consentimento, limpe
-          os cookies e dados do navegador (o banner volta a aparecer) ou
-          fale com a gente pelo canal de privacidade abaixo.
+          pedido). Na página de confirmação do pedido (/pedido/…), nenhuma
+          tag de análise ou publicidade do Google carrega — nem Google
+          Analytics, nem Tag Manager, nem Google Ads, sem exceção, mesmo
+          com o seu aceite; inclusive a medição de conversão de compra
+          aprovada do Google Ads não funciona ali. Com o seu aceite,
+          apenas a pesquisa das Avaliações do Consumidor pode funcionar
+          ali. Se
+          você recusar, nenhuma dessas ferramentas é carregada e a loja e
+          o checkout funcionam normalmente. A sua escolha fica guardada no
+          seu navegador. Para revogar o consentimento, limpe os cookies e
+          dados do navegador (o banner volta a aparecer) ou fale com a
+          gente pelo canal de privacidade abaixo.
+        </p>
+        <p>
+          Além dos cookies, a loja guarda algumas informações no
+          armazenamento local do seu navegador (localStorage), que ficam
+          só no seu aparelho e não são enviadas para a loja:
+        </p>
+        <ul className={legalUl}>
+          <li>
+            <code className={legalCode}>av-cart</code> — os itens da sua
+            sacola.
+          </li>
+          <li>
+            <code className={legalCode}>av-favs</code> — os produtos que
+            você marcou como favoritos.
+          </li>
+          <li>
+            <code className={legalCode}>av-order-credentials</code> — o
+            código e o link pessoal de acesso dos pedidos feitos neste
+            navegador, para você reabrir a confirmação em “Meus pedidos”.
+          </li>
+          <li>
+            <code className={legalCode}>av-cookie-consent</code> — a sua
+            escolha no banner de cookies (aceitar ou recusar).
+          </li>
+        </ul>
+        <p>
+          Essas informações ficam no navegador até você limpar os dados do
+          site nas configurações do navegador. Ao limpar, a sacola, os
+          favoritos e o acesso salvo aos pedidos neste navegador são
+          apagados (o link pessoal enviado ao seu e-mail continua
+          funcionando) e o banner de cookies volta a aparecer.
         </p>
         <h3 className={legalH3}>Com quem compartilhamos</h3>
         <p>
-          Compartilhamos apenas o necessário com quem viabiliza a compra:
-          o Mercado Pago (processamento do pagamento), os Correios ou a
-          transportadora (entrega), o Google (Analytics, Ads, Avaliações
-          do Consumidor e Tag Manager, nos termos da seção de cookies) e
-          prestadores de hospedagem e tecnologia que mantêm a loja no ar.
-          Cada um trata os dados conforme a própria política de
+          Compartilhamos apenas o necessário com os provedores que
+          viabilizam a compra e o funcionamento da loja:
+        </p>
+        <ul className={legalUl}>
+          <li>
+            <strong className="text-[var(--text)]">Vercel</strong> —
+            hospedagem do site e das funções do servidor que processam os
+            pedidos.
+          </li>
+          <li>
+            <strong className="text-[var(--text)]">Neon</strong> — banco
+            de dados onde ficam os pedidos e os contadores do limite de
+            tentativas (só com hashes, como descrito acima).
+          </li>
+          <li>
+            <strong className="text-[var(--text)]">Resend</strong> — envio
+            dos e-mails automáticos do pedido; recebe seu nome, e-mail,
+            itens, valores, código do pedido, o link pessoal de
+            confirmação e o link de pagamento.
+          </li>
+          <li>
+            <strong className="text-[var(--text)]">Mercado Pago</strong> —
+            processamento do pagamento; recebe o valor, a descrição dos
+            itens, o código do pedido e o seu e-mail.
+          </li>
+          <li>
+            <strong className="text-[var(--text)]">
+              Correios ou transportadora
+            </strong>{" "}
+            — entrega do produto, com nome e endereço de entrega.
+          </li>
+          <li>
+            <strong className="text-[var(--text)]">Google</strong> —
+            Analytics, Ads, Avaliações do Consumidor e Tag Manager,
+            somente com o seu consentimento, nos termos da seção de
+            cookies acima.
+          </li>
+        </ul>
+        <p>
+          Cada provedor trata os dados conforme a própria política de
           privacidade.
         </p>
         <h3 className={legalH3}>Transferência internacional</h3>
         <p>
-          O Google e o Mercado Pago podem processar e armazenar dados fora
-          do Brasil, nos países onde mantêm sua infraestrutura, conforme
-          as políticas deles e as salvaguardas previstas na LGPD.
+          A Vercel, a Neon, a Resend, o Google e o Mercado Pago podem
+          processar e armazenar dados fora do Brasil, nos países onde
+          mantêm sua infraestrutura, conforme as políticas deles e as
+          salvaguardas previstas na LGPD.
         </p>
         <h3 className={legalH3}>Por quanto tempo guardamos</h3>
         <ul className={legalUl}>
@@ -1134,8 +1239,12 @@ function LegalSections() {
             resolver a solicitação e cumprir obrigações legais.
           </li>
           <li>
-            Cookies e consentimento: até expirarem, você revogar o aceite
-            ou limpar os dados do navegador.
+            Contadores do limite de tentativas (hashes de IP, e-mail e
+            código do pedido): por cerca de 48 horas, depois são apagados.
+          </li>
+          <li>
+            Cookies, consentimento e armazenamento local: até expirarem,
+            você revogar o aceite ou limpar os dados do navegador.
           </li>
         </ul>
         <p>
@@ -1146,10 +1255,12 @@ function LegalSections() {
         <p>
           Adotamos medidas técnicas e organizacionais razoáveis para
           proteger os dados contra acesso não autorizado, com acesso
-          restrito às informações dos pedidos. A loja é destinada a
-          pessoas maiores de 18 anos e capazes de contratar; não coletamos
-          intencionalmente dados de menores — se isso acontecer, o
-          responsável pode pedir a exclusão pelo canal abaixo.
+          restrito às informações dos pedidos. O link de confirmação
+          enviado ao seu e-mail é pessoal: quem tiver esse link acessa os
+          dados do pedido, por isso não o compartilhe. A loja é destinada
+          a pessoas maiores de 18 anos e capazes de contratar; não
+          coletamos intencionalmente dados de menores — se isso acontecer,
+          o responsável pode pedir a exclusão pelo canal abaixo.
         </p>
         <h3 className={legalH3}>Seus direitos (LGPD)</h3>
         <p>
@@ -1177,6 +1288,73 @@ function LegalSections() {
       </div>
     </section>
   );
+}
+
+/* ---------- modal dialog accessibility (audit 2026-12-26, M4) ----------
+   Bag, product detail and checkout are aria-modal dialogs: while one
+   is open, Escape closes it, focus starts inside the panel, Tab /
+   Shift+Tab cycle within it (never reaching the page behind), body
+   scroll is locked, and focus returns to the element that opened it
+   when it closes. Attach the returned ref to the dialog panel (with
+   tabIndex={-1}); the backdrop button stays outside the panel. */
+function useDialogA11y(open: boolean, onClose: () => void) {
+  const panelRef = useRef<HTMLElement | null>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    if (!open) return;
+    const panel = panelRef.current;
+    if (!panel) return;
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    panel.focus({ preventScroll: true });
+    const focusables = () =>
+      Array.from(
+        panel.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((el) => el.getClientRects().length > 0);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeRef.current();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const els = focusables();
+      const first = els[0];
+      const last = els[els.length - 1];
+      if (!first || !last) {
+        e.preventDefault();
+        panel.focus({ preventScroll: true });
+        return;
+      }
+      const active = document.activeElement;
+      if (e.shiftKey && (active === first || active === panel)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first.focus();
+      } else if (!panel.contains(active)) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown, true);
+      document.body.style.overflow = prevOverflow;
+      if (previouslyFocused?.isConnected) {
+        previouslyFocused.focus({ preventScroll: true });
+      }
+    };
+  }, [open]);
+  return panelRef;
 }
 
 /* ---------- app ---------- */
@@ -1229,6 +1407,56 @@ export function App() {
       window.removeEventListener("popstate", onNav);
     };
   }, []);
+  /* Token from the e-mail link: parseConfirmationRoute already removed
+     it from the address bar; save it with the other order credentials
+     so this browser keeps access after a reload and the order shows
+     up in "Meus pedidos". */
+  useEffect(() => {
+    const code = confirmationRoute?.code;
+    const token = confirmationRoute?.token;
+    if (!code || !token) return;
+    setOrderCredentials((prev) =>
+      prev.some((c) => c.code === code && c.token === token)
+        ? prev
+        : [{ code, token }, ...prev.filter((c) => c.code !== code)],
+    );
+  }, [confirmationRoute]);
+  /* The order page is personal: keep it out of search indexes
+     (the public store also sends X-Robots-Tag: noindex for
+     /pedido/* via vercel.json) and drop the home canonical while
+     it is shown. Restored when leaving the confirmation. */
+  useEffect(() => {
+    if (!confirmationRoute) return;
+    let meta = document.querySelector<HTMLMetaElement>(
+      'meta[name="robots"]',
+    );
+    const created = !meta;
+    if (!meta) {
+      meta = document.createElement("meta");
+      meta.name = "robots";
+      document.head.appendChild(meta);
+    }
+    const robotsMeta = meta;
+    const prevContent = robotsMeta.content;
+    robotsMeta.content = "noindex, nofollow";
+    const canonical = document.querySelector<HTMLLinkElement>(
+      'link[rel="canonical"]',
+    );
+    const prevHref = canonical?.getAttribute("href") ?? null;
+    canonical?.removeAttribute("href");
+    return () => {
+      if (created) robotsMeta.remove();
+      else robotsMeta.content = prevContent;
+      if (canonical && prevHref) canonical.setAttribute("href", prevHref);
+    };
+  }, [confirmationRoute]);
+  /* Tags never load on the order route; once the customer leaves it
+     (back to the store), load them if cookies were accepted. */
+  useEffect(() => {
+    if (!confirmationRoute && cookieConsent === "accepted") {
+      loadGoogleTags();
+    }
+  }, [confirmationRoute, cookieConsent]);
   const goToConfirmation = (code: string) => {
     setOrderCode(code);
     if (parseConfirmationRoute()?.code === code) {
@@ -1239,11 +1467,16 @@ export function App() {
     window.scrollTo({ top: 0 });
   };
   const leaveConfirmation = () => {
-    window.history.pushState(
-      null,
-      "",
-      window.location.pathname + window.location.search,
-    );
+    /* Back to the store: from a real /pedido/<code> URL (e-mail link or
+       Mercado Pago return) go to the home URL, so the personal order
+       URL does not stay in the address bar and the store tags can
+       load again; from the in-app hash route just drop the hash. */
+    const url = new URL(window.location.href);
+    const target =
+      /\/pedido\//.test(url.pathname) || url.searchParams.get("pedido")
+        ? "/"
+        : url.pathname + url.search;
+    window.history.pushState(null, "", target);
     setConfirmationRoute(null);
   };
   const [confirmationOrder, setConfirmationOrder] = useState<Order | null>(
@@ -1291,19 +1524,9 @@ export function App() {
   useEffect(() => {
     if (confirmationOrder) triggerGoogleReviewsOptIn(confirmationOrder);
   }, [confirmationOrder, cookieConsent]);
-  /* Google Ads conversion: only on the confirmation page when the
-     Mercado Pago return says the payment was approved, for that exact
-     order, with the server-side total. trackAdsConversion dedupes per
-     order via localStorage. */
-  useEffect(() => {
-    if (
-      confirmationRoute?.paymentApproved &&
-      confirmationOrder &&
-      confirmationOrder.code === confirmationRoute.code
-    ) {
-      trackAdsConversion(confirmationOrder);
-    }
-  }, [confirmationRoute, confirmationOrder, cookieConsent]);
+  /* No Google Ads conversion fires here: /pedido/* never loads GA4,
+     GTM or the Ads tag (no exception), so an approved purchase is
+     intentionally not measured on this page. */
   const retryConfirmation = (code: string) => {
     void (async () => {
       setConfirmationRetryPending(true);
@@ -1520,10 +1743,40 @@ export function App() {
     : 0;
   const total = subtotal - discount + shipCost;
 
-  const addToCart = (p: Product, colorIdx: number, storageIdx: number, qty: number) => {
+  /* Quantity caps mirrored from the server (audit 2026-12-26, M3):
+     max 3 units per product and 5 units per order online. Returns
+     how many units were actually added (0 when the cap is already
+     reached) and explains the cap with the WhatsApp for bigger
+     orders. The server re-validates with consolidated lines. */
+  const addToCart = (
+    p: Product,
+    colorIdx: number,
+    storageIdx: number,
+    qty: number,
+  ): number => {
     const color = p.colors[colorIdx] ?? p.colors[0];
     const tier = p.storage[storageIdx] ?? p.storage[0];
-    if (!color || !tier) return;
+    if (!color || !tier) return 0;
+    const productQty = cart
+      .filter((i) => i.productId === p.id)
+      .reduce((s, i) => s + i.qty, 0);
+    const allowed = Math.min(
+      qty,
+      MAX_QTY_PER_PRODUCT - productQty,
+      MAX_QTY_PER_ORDER - cartCount,
+    );
+    if (allowed <= 0) {
+      showToast(
+        qtyLimitError([...cart, { productId: p.id, qty: 1 }]) ??
+          "Limite de quantidade atingido. Para um pedido maior, fale com a gente no WhatsApp (19) 3195-1955.",
+      );
+      return 0;
+    }
+    if (allowed < qty) {
+      showToast(
+        `Adicionamos ${allowed} unidade(s): o limite online é de ${MAX_QTY_PER_PRODUCT} por produto e ${MAX_QTY_PER_ORDER} por pedido. Para mais, WhatsApp (19) 3195-1955.`,
+      );
+    }
     setCart((prev) => {
       const found = prev.find(
         (i) =>
@@ -1531,7 +1784,7 @@ export function App() {
       );
       if (found) {
         return prev.map((i) =>
-          i === found ? { ...i, qty: Math.min(9, i.qty + qty) } : i,
+          i === found ? { ...i, qty: i.qty + allowed } : i,
         );
       }
       return [
@@ -1541,10 +1794,11 @@ export function App() {
           colorName: color.name,
           colorHex: color.hex,
           storage: tier[0],
-          qty,
+          qty: allowed,
         },
       ];
     });
+    return allowed;
   };
 
   const applyCep = (raw: string): ShipInfo | null => {
@@ -1607,6 +1861,12 @@ export function App() {
     setCheckoutOpen(true);
   };
 
+  const cartDialogRef = useDialogA11y(cartOpen, () => setCartOpen(false));
+  const detailDialogRef = useDialogA11y(!!detail, () => setDetailId(null));
+  const checkoutDialogRef = useDialogA11y(checkoutOpen, () =>
+    setCheckoutOpen(false),
+  );
+
   const submitCheckout = (e: React.FormEvent) => {
     e.preventDefault();
     setCheckoutError("");
@@ -1620,6 +1880,11 @@ export function App() {
     }
     if (form.phone.trim().length < 8) {
       setCheckoutError("Digite seu telefone/WhatsApp.");
+      return;
+    }
+    const qtyError = qtyLimitError(cart);
+    if (qtyError) {
+      setCheckoutError(qtyError);
       return;
     }
     const items = cart.map((i) => ({
@@ -2114,7 +2379,7 @@ export function App() {
             <button
               type="button"
               onClick={() => scrollToId("ofertas")}
-              className="rounded-full px-3 py-2 font-semibold text-[var(--accent2)] transition hover:text-[var(--accent)]"
+              className="rounded-full px-3 py-2 font-semibold text-[var(--accent2-strong)] transition hover:text-[var(--accent)]"
             >
               Ofertas
             </button>
@@ -2128,7 +2393,7 @@ export function App() {
               placeholder="Buscar iPhone, Apple Watch, Mac, cor…"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              className="w-full rounded-full border border-transparent bg-[#f5f5f7] py-2.5 pl-10 pr-4 text-[15px] outline-none transition placeholder:text-[#86868b] focus:border-[var(--accent)]/30 focus:bg-white"
+              className="w-full rounded-full border border-transparent bg-[#f5f5f7] py-2.5 pl-10 pr-4 text-[15px] outline-none transition placeholder:text-[#6e6e73] focus:border-[var(--accent)]/30 focus:bg-white"
             />
           </div>
           <button
@@ -2151,7 +2416,7 @@ export function App() {
           >
             <BagIcon /> Sacola
             {cartCount > 0 && (
-              <span className="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-[var(--accent2)] px-1 text-xs font-semibold text-white">
+              <span className="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-[var(--accent2-strong)] px-1 text-xs font-semibold text-white">
                 {cartCount}
               </span>
             )}
@@ -2183,7 +2448,7 @@ export function App() {
                   <p className="text-sm font-medium text-[var(--dim)]">
                     A partir de
                   </p>
-                  <p className="price-num mt-1 bg-gradient-to-r from-[#7a1f33] to-[#e87a3d] bg-clip-text text-4xl font-semibold tracking-tight text-transparent sm:text-5xl">
+                  <p className="price-num mt-1 bg-gradient-to-r from-[#7a1f33] to-[#c95f22] bg-clip-text text-4xl font-semibold tracking-tight text-transparent sm:text-5xl">
                     {BRL(priceOf(heroProduct))}
                   </p>
                   <p className="mt-2 text-[15px] text-[var(--dim)]">
@@ -2198,7 +2463,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => heroProduct && openDetail(heroProduct)}
-                  className="inline-flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#7a1f33] to-[#e87a3d] px-8 py-3.5 text-base font-semibold text-white shadow-[0_10px_24px_rgba(122,31,51,0.25)] transition hover:brightness-110 active:scale-[0.98]"
+                  className="inline-flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#7a1f33] to-[#a84a1a] px-8 py-3.5 text-base font-semibold text-white shadow-[0_10px_24px_rgba(122,31,51,0.25)] transition hover:brightness-110 active:scale-[0.98]"
                 >
                   Comprar agora
                 </button>
@@ -2329,7 +2594,7 @@ export function App() {
                   {p.name}
                 </h3>
                 <p className="text-sm text-[var(--dim)]">{specOf(p)}</p>
-                <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label={`Cores do ${p.name} em destaque`}>
+                <div className="-ml-2 mt-1 flex flex-wrap" role="group" aria-label={`Cores do ${p.name} em destaque`}>
                   {p.colors.map((c, i) => (
                     <button
                       key={c.name}
@@ -2338,17 +2603,22 @@ export function App() {
                       aria-pressed={i === ci}
                       title={c.name}
                       onClick={() => setCardColor((prev) => ({ ...prev, [p.id]: i }))}
-                      className={`h-7 w-7 rounded-full border ${
-                        i === ci
-                          ? "ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-white"
-                          : "border-black/15"
-                      }`}
-                      style={{ background: c.hex }}
-                    />
+                      className="grid h-11 w-11 place-items-center rounded-full"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`block h-7 w-7 rounded-full border ${
+                          i === ci
+                            ? "ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-white"
+                            : "border-black/15"
+                        }`}
+                        style={{ background: c.hex }}
+                      />
+                    </button>
                   ))}
                 </div>
                 <div className="mt-3">
-                  <div className="price-num text-[22px] font-semibold tracking-tight text-[var(--accent2)]">
+                  <div className="price-num text-[22px] font-semibold tracking-tight text-[var(--accent2-strong)]">
                     {BRL(price)}
                   </div>
                   <p className="price-num text-sm text-[var(--dim)]">
@@ -2363,8 +2633,9 @@ export function App() {
                     type="button"
                     className={`${btnSoft} flex-1 px-3`}
                     onClick={() => {
-                      addToCart(p, ci, 0, 1);
-                      showToast(`${p.name} adicionado à sacola`);
+                      if (addToCart(p, ci, 0, 1) > 0) {
+                        showToast(`${p.name} adicionado à sacola`);
+                      }
                     }}
                   >
                     Adicionar
@@ -2420,7 +2691,7 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => goToCategory(b.id)}
-                    className="mt-5 inline-flex w-fit items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#7a1f33] to-[#e87a3d] px-6 py-3 text-[15px] font-semibold text-white shadow-[0_10px_24px_rgba(122,31,51,0.22)] transition hover:brightness-110 active:scale-[0.98]"
+                    className="mt-5 inline-flex w-fit items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#7a1f33] to-[#a84a1a] px-6 py-3 text-[15px] font-semibold text-white shadow-[0_10px_24px_rgba(122,31,51,0.22)] transition hover:brightness-110 active:scale-[0.98]"
                   >
                     {b.button}
                   </button>
@@ -2546,7 +2817,7 @@ export function App() {
                   className="relative flex flex-col av-card av-card-hover p-6"
                 >
                   {p.badge && (
-                    <span className="absolute left-4 top-4 rounded-full bg-[var(--accent2)] px-2.5 py-0.5 text-xs font-semibold text-white">
+                    <span className="absolute left-4 top-4 rounded-full bg-[var(--accent2-strong)] px-2.5 py-0.5 text-xs font-semibold text-white">
                       {p.badge}
                     </span>
                   )}
@@ -2559,7 +2830,7 @@ export function App() {
                         fav ? prev.filter((f) => f !== p.id) : [...prev, p.id],
                       )
                     }
-                    className={`absolute right-3 top-3 rounded-full p-2 ${fav ? "text-[var(--accent)]" : "text-[var(--dim)]"}`}
+                    className={`absolute right-3 top-3 grid h-11 w-11 place-items-center rounded-full ${fav ? "text-[var(--accent)]" : "text-[var(--dim)]"}`}
                   >
                     <HeartIcon filled={fav} />
                   </button>
@@ -2588,7 +2859,7 @@ export function App() {
                       <ShieldIcon size={13} /> Lacrado · Garantia Apple
                     </p>
                   )}
-                  <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label={`Cores do ${p.name}`}>
+                  <div className="-ml-1.5 mt-1 flex flex-wrap" role="group" aria-label={`Cores do ${p.name}`}>
                     {p.colors.map((c, i) => (
                       <button
                         key={c.name}
@@ -2597,13 +2868,18 @@ export function App() {
                         aria-pressed={i === ci}
                         title={c.name}
                         onClick={() => setCardColor((prev) => ({ ...prev, [p.id]: i }))}
-                        className={`h-8 w-8 rounded-full border ${
-                          i === ci
-                            ? "ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-white"
-                            : "border-black/15"
-                        }`}
-                        style={{ background: c.hex }}
-                      />
+                        className="grid h-11 w-11 place-items-center rounded-full"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`block h-8 w-8 rounded-full border ${
+                            i === ci
+                              ? "ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-white"
+                              : "border-black/15"
+                          }`}
+                          style={{ background: c.hex }}
+                        />
+                      </button>
                     ))}
                   </div>
                   <p className="mt-2 text-sm text-[var(--dim)]">
@@ -2647,8 +2923,9 @@ export function App() {
                       disabled={price <= 0}
                       className={`${btnSoft} flex-1`}
                       onClick={() => {
-                        addToCart(p, ci, 0, 1);
-                        showToast(`${p.name} adicionado à sacola`);
+                        if (addToCart(p, ci, 0, 1) > 0) {
+                          showToast(`${p.name} adicionado à sacola`);
+                        }
                       }}
                     >
                       Adicionar
@@ -2931,10 +3208,10 @@ export function App() {
             className="absolute inset-0 h-full w-full bg-black/40 backdrop-blur-sm"
             onClick={() => setCartOpen(false)}
           />
-          <aside className="absolute right-0 top-0 flex h-full w-full max-w-md flex-col bg-white shadow-2xl">
+          <aside ref={(el) => { cartDialogRef.current = el; }} tabIndex={-1} className="absolute right-0 top-0 flex h-full w-full max-w-md flex-col bg-white shadow-2xl outline-none">
             <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-4">
               <h3 className="text-xl font-semibold">Sua sacola</h3>
-              <button type="button" aria-label="Fechar" onClick={() => setCartOpen(false)} className="rounded-full p-2 hover:bg-[var(--surface2)]">
+              <button type="button" aria-label="Fechar" onClick={() => setCartOpen(false)} className="grid h-11 w-11 place-items-center rounded-full hover:bg-[var(--surface2)]">
                 <XIcon />
               </button>
             </div>
@@ -2953,6 +3230,12 @@ export function App() {
                     {cart.map((item, idx) => {
                       const p = productById(item.productId);
                       if (!p) return null;
+                      const productQty = cart
+                        .filter((i) => i.productId === item.productId)
+                        .reduce((s, i) => s + i.qty, 0);
+                      const canIncrease =
+                        productQty < MAX_QTY_PER_PRODUCT &&
+                        cartCount < MAX_QTY_PER_ORDER;
                       return (
                         <li key={`${item.productId}-${item.colorName}-${item.storage}`} className="flex gap-3 py-4">
                           <ProductPhoto product={p} colorName={item.colorName} className="h-24 w-20 shrink-0 rounded-2xl bg-[#fbfbfd] object-contain p-1.5" />
@@ -2960,11 +3243,11 @@ export function App() {
                             <h4 className="font-bold">{p.name}</h4>
                             <p className="text-sm text-[var(--dim)]">{item.colorName} · {item.storage}</p>
                             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                              <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-1 py-0.5">
+                              <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-0.5 py-0.5">
                                 <button
                                   type="button"
                                   aria-label={`Diminuir quantidade do ${p.name}`}
-                                  className="px-2.5 py-1 font-bold"
+                                  className="grid h-11 min-w-11 place-items-center rounded-full px-2 font-bold"
                                   onClick={() =>
                                     setCart((prev) =>
                                       prev
@@ -2977,11 +3260,12 @@ export function App() {
                                 <button
                                   type="button"
                                   aria-label={`Aumentar quantidade do ${p.name}`}
-                                  className="px-2.5 py-1 font-bold"
+                                  disabled={!canIncrease}
+                                  className="grid h-11 min-w-11 place-items-center rounded-full px-2 font-bold disabled:opacity-40"
                                   onClick={() =>
                                     setCart((prev) =>
                                       prev.map((i, j) =>
-                                        j === idx ? { ...i, qty: Math.min(9, i.qty + 1) } : i,
+                                        j === idx ? { ...i, qty: i.qty + 1 } : i,
                                       ),
                                     )
                                   }
@@ -2991,7 +3275,7 @@ export function App() {
                             </div>
                             <button
                               type="button"
-                              className="mt-1 text-sm font-medium text-[var(--accent)]"
+                              className="mt-1 inline-flex min-h-11 items-center text-sm font-medium text-[var(--accent)]"
                               onClick={() => setCart((prev) => prev.filter((_, j) => j !== idx))}
                             >
                               Remover
@@ -3002,6 +3286,15 @@ export function App() {
                     })}
                   </ul>
 
+                  {qtyLimitError(cart) && (
+                    <p
+                      role="alert"
+                      className="mt-4 rounded-2xl bg-[#f7e8ec] px-4 py-3 text-sm font-medium text-[var(--accent)]"
+                    >
+                      {qtyLimitError(cart)} Ajuste as quantidades na
+                      sacola para finalizar online.
+                    </p>
+                  )}
                   <form
                     className="mt-4 flex gap-2"
                     onSubmit={(e) => {
@@ -3152,12 +3445,12 @@ export function App() {
             className="absolute inset-0 h-full w-full bg-black/40 backdrop-blur-sm"
             onClick={() => setDetailId(null)}
           />
-          <div className="relative max-h-[94dvh] w-full max-w-3xl overflow-y-auto rounded-t-[28px] bg-white p-6 pb-safe sm:rounded-[28px] sm:p-8">
+          <div ref={(el) => { detailDialogRef.current = el; }} tabIndex={-1} className="relative max-h-[94dvh] w-full max-w-3xl overflow-y-auto rounded-t-[28px] bg-white p-6 pb-safe outline-none sm:rounded-[28px] sm:p-8">
             <button
               type="button"
               aria-label="Fechar"
               onClick={() => setDetailId(null)}
-              className="absolute right-4 top-4 rounded-full p-2 hover:bg-[var(--surface2)]"
+              className="absolute right-4 top-4 grid h-11 w-11 place-items-center rounded-full hover:bg-[var(--surface2)]"
             >
               <XIcon />
             </button>
@@ -3181,7 +3474,7 @@ export function App() {
                           : `Tela de ${detail.screen} · Chip ${detail.chip} · Lacrado, com garantia Apple e nota fiscal`}
                     </p>
                     <p className="mt-4 font-semibold">Cor: {color.name}</p>
-                    <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Escolher cor">
+                    <div className="-ml-0.5 mt-1 flex flex-wrap gap-0.5" role="group" aria-label="Escolher cor">
                       {detail.colors.map((c, i) => (
                         <button
                           key={c.name}
@@ -3193,13 +3486,18 @@ export function App() {
                             setDetailColor(i);
                             setCardColor((prev) => ({ ...prev, [detail.id]: i }));
                           }}
-                          className={`h-10 w-10 rounded-full border ${
-                            i === detailColor
-                              ? "ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-white"
-                              : "border-black/15"
-                          }`}
-                          style={{ background: c.hex }}
-                        />
+                          className="grid h-11 w-11 place-items-center rounded-full"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={`block h-10 w-10 rounded-full border ${
+                              i === detailColor
+                                ? "ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-white"
+                                : "border-black/15"
+                            }`}
+                            style={{ background: c.hex }}
+                          />
+                        </button>
                       ))}
                     </div>
                     <p className="mt-4 font-semibold">
@@ -3223,10 +3521,10 @@ export function App() {
                       ))}
                     </div>
                     <p className="mt-4 font-semibold">Quantidade</p>
-                    <span className="mt-2 inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-1 py-0.5">
-                      <button type="button" aria-label="Diminuir quantidade" className="px-3 py-1 font-bold" onClick={() => setDetailQty((q) => Math.max(1, q - 1))}>−</button>
+                    <span className="mt-2 inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-0.5 py-0.5">
+                      <button type="button" aria-label="Diminuir quantidade" disabled={detailQty <= 1} className="grid h-11 min-w-11 place-items-center rounded-full px-2 font-bold disabled:opacity-40" onClick={() => setDetailQty((q) => Math.max(1, q - 1))}>−</button>
                       <b className="min-w-5 text-center">{detailQty}</b>
-                      <button type="button" aria-label="Aumentar quantidade" className="px-3 py-1 font-bold" onClick={() => setDetailQty((q) => Math.min(9, q + 1))}>+</button>
+                      <button type="button" aria-label="Aumentar quantidade" disabled={detailQty >= MAX_QTY_PER_PRODUCT} className="grid h-11 min-w-11 place-items-center rounded-full px-2 font-bold disabled:opacity-40" onClick={() => setDetailQty((q) => Math.min(MAX_QTY_PER_PRODUCT, q + 1))}>+</button>
                     </span>
                     <div className="mt-5">
                       {detail.old > 0 && (
@@ -3277,9 +3575,12 @@ export function App() {
                         disabled={unit <= 0}
                         className={btnSoft}
                         onClick={() => {
-                          addToCart(detail, detailColor, detailStorage, detailQty);
-                          setDetailId(null);
-                          setCartOpen(true);
+                          if (
+                            addToCart(detail, detailColor, detailStorage, detailQty) > 0
+                          ) {
+                            setDetailId(null);
+                            setCartOpen(true);
+                          }
                         }}
                       >
                         Adicionar à sacola
@@ -3289,8 +3590,11 @@ export function App() {
                         disabled={unit <= 0}
                         className={btnPrimary}
                         onClick={() => {
-                          addToCart(detail, detailColor, detailStorage, detailQty);
-                          openCheckout(true);
+                          if (
+                            addToCart(detail, detailColor, detailStorage, detailQty) > 0
+                          ) {
+                            openCheckout(true);
+                          }
                         }}
                       >
                         Comprar agora
@@ -3390,12 +3694,12 @@ export function App() {
             className="absolute inset-0 h-full w-full bg-black/40 backdrop-blur-sm"
             onClick={() => setCheckoutOpen(false)}
           />
-          <div className="relative max-h-[94dvh] w-full max-w-xl overflow-y-auto rounded-t-[28px] bg-white p-6 pb-safe sm:rounded-[28px] sm:p-8">
+          <div ref={(el) => { checkoutDialogRef.current = el; }} tabIndex={-1} className="relative max-h-[94dvh] w-full max-w-xl overflow-y-auto rounded-t-[28px] bg-white p-6 pb-safe outline-none sm:rounded-[28px] sm:p-8">
             <button
               type="button"
               aria-label="Fechar"
               onClick={() => setCheckoutOpen(false)}
-              className="absolute right-4 top-4 rounded-full p-2 hover:bg-[var(--surface2)]"
+              className="absolute right-4 top-4 grid h-11 w-11 place-items-center rounded-full hover:bg-[var(--surface2)]"
             >
               <XIcon />
             </button>
@@ -3927,7 +4231,7 @@ function OrderStatus({ order }: { order: Order }) {
     );
   }
   return (
-    <span className="rounded-full bg-[var(--accent2)]/15 px-3 py-1 text-xs font-semibold text-[#b6531f]">
+    <span className="rounded-full bg-[var(--accent2)]/15 px-3 py-1 text-xs font-semibold text-[#a84a1a]">
       Gerando link…
     </span>
   );

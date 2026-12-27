@@ -37,6 +37,10 @@
   --accent: #7a1f33;
   --on-accent: #ffffff;
   --accent2: #e87a3d;
+  /* Laranja escurecido p/ texto branco por cima ou texto pequeno
+     sobre branco: #b6531f = 4,95:1 (o #e87a3d é 2,88:1). O laranja
+     claro segue como detalhe decorativo. */
+  --accent2-strong: #b6531f;
   --ok: #0a7d42;
   --radius: 28px;
   --space-surface: var(--surface);
