@@ -239,6 +239,63 @@ export const COUPON_RATE = 0.05;
 /** PAC is free when the discounted subtotal reaches this (BRL). */
 export const FREE_PAC_THRESHOLD = 4999;
 
+/* ---------- order quantity caps (audit 2026-12-26, M3) ----------
+   The store has no own stock and buys per sale from a single supplier,
+   so an online order is capped at 3 units of the same product and
+   5 units in total. Bigger orders are quoted over WhatsApp instead of
+   going through checkout with a fixed freight. The caps are validated
+   on the server (duplicate lines consolidated first); the client
+   mirrors them in its quantity selectors. Freight and the free-PAC
+   threshold are unchanged for orders within the caps. */
+export const MAX_QTY_PER_PRODUCT = 3;
+export const MAX_QTY_PER_ORDER = 5;
+
+export interface QtyLine {
+  productId: string;
+  color: string;
+  storage: string;
+  qty: number;
+}
+
+/** Merges duplicate lines (same product + color + storage) into one. */
+export function consolidateQtyLines<T extends QtyLine>(items: T[]): T[] {
+  const merged = new Map<string, T>();
+  for (const item of items) {
+    const key = `${item.productId}\u0000${item.color}\u0000${item.storage}`;
+    const existing = merged.get(key);
+    if (existing) existing.qty += item.qty;
+    else merged.set(key, { ...item });
+  }
+  return [...merged.values()];
+}
+
+/**
+ * Friendly pt-BR message when the caps are exceeded, else null.
+ * Works on consolidated or raw lines: quantities are summed per
+ * product either way, so splitting a product across lines/colors
+ * cannot bypass the per-product cap.
+ */
+export function qtyLimitError(
+  items: ReadonlyArray<{ productId: string; qty: number }>,
+): string | null {
+  const perProduct = new Map<string, number>();
+  let total = 0;
+  for (const item of items) {
+    perProduct.set(
+      item.productId,
+      (perProduct.get(item.productId) ?? 0) + item.qty,
+    );
+    total += item.qty;
+  }
+  if ([...perProduct.values()].some((q) => q > MAX_QTY_PER_PRODUCT)) {
+    return `O limite online é de ${MAX_QTY_PER_PRODUCT} unidades por produto. Para um pedido maior, fale com a gente no WhatsApp (19) 3195-1955 que montamos um orçamento para você.`;
+  }
+  if (total > MAX_QTY_PER_ORDER) {
+    return `O limite online é de ${MAX_QTY_PER_ORDER} unidades por pedido. Para um pedido maior, fale com a gente no WhatsApp (19) 3195-1955 que montamos um orçamento para você.`;
+  }
+  return null;
+}
+
 /* ---------- delivery calculator ---------- */
 
 export interface ShipOption {
