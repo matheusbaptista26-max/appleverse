@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { api, type CreateOrderArgs, type Order } from "./api";
 import {
   COUPON_CODE,
@@ -810,6 +810,466 @@ function PixPaymentBlock({
 }
 
 
+/* ---------- transparent card checkout (Card Payment Brick) ----------
+   The card form is Mercado Pago's official Card Payment Brick, loaded
+   from their SDK and rendered inside our page: the customer never
+   leaves the site, card data is tokenized by Mercado Pago in the
+   browser and never passes through our server (only the token does,
+   once, to create the charge for the saved order total). Installments
+   up to 12x are shown by the Brick with installment value and total,
+   including the customer's interest when there is any — we never
+   promise interest-free installments. The 5% coupon is already in the
+   order total the Brick receives. Balance/credit line are not
+   offered here. When the public key is not configured yet, this block
+   says card payment is temporarily unavailable and points to Pix (a
+   new order) / WhatsApp — it never falls back silently to the
+   redirected Checkout Pro. */
+
+interface CardPaymentOutcome {
+  status: string;
+  statusDetail: string | null;
+  paymentId: string | null;
+  threeDsInfo: { externalResourceUrl: string; creq: string } | null;
+}
+
+interface MpBrickController {
+  unmount?: () => void;
+}
+interface MpInstance {
+  bricks: () => {
+    create: (
+      type: string,
+      containerId: string,
+      settings: unknown,
+    ) => Promise<MpBrickController>;
+  };
+}
+type MpConstructor = new (
+  publicKey: string,
+  options: { locale: string },
+) => MpInstance;
+
+let mpSdkPromise: Promise<MpConstructor> | null = null;
+
+function loadMercadoPagoSdk(): Promise<MpConstructor> {
+  if (!mpSdkPromise) {
+    mpSdkPromise = new Promise<MpConstructor>((resolve, reject) => {
+      const w = window as unknown as { MercadoPago?: MpConstructor };
+      if (w.MercadoPago) {
+        resolve(w.MercadoPago);
+        return;
+      }
+      const script = document.createElement("script");
+      script.src = "https://sdk.mercadopago.com/js/v2";
+      script.async = true;
+      script.onload = () => {
+        if (w.MercadoPago) resolve(w.MercadoPago);
+        else reject(new Error("SDK do Mercado Pago não carregou."));
+      };
+      script.onerror = () =>
+        reject(new Error("SDK do Mercado Pago não carregou."));
+      document.head.appendChild(script);
+    });
+    /* A failed load may succeed on a later visit to the block. */
+    mpSdkPromise.catch(() => {
+      mpSdkPromise = null;
+    });
+  }
+  return mpSdkPromise;
+}
+
+const CARD_BLOCKING_STATUSES = [
+  "approved",
+  "authorized",
+  "pending",
+  "in_process",
+  "pending_challenge",
+  "in_mediation",
+];
+
+/** True while the confirmation page should keep polling this order. */
+function isOrderAwaitingPayment(order: Order): boolean {
+  if (order.status === "aguardando_link") return true;
+  if (isOrderPaid(order)) return false;
+  if (order.paymentMethod === "pix") return !isPixExpired(order);
+  if (order.paymentMethod === "cartao") {
+    return (
+      !!order.paymentStatus &&
+      CARD_BLOCKING_STATUSES.includes(order.paymentStatus)
+    );
+  }
+  return false;
+}
+
+/** Clear pt-BR message for a rejected card, by Mercado Pago detail. */
+function cardRejectionMessage(statusDetail: string | null): string {
+  switch (statusDetail) {
+    case "cc_rejected_insufficient_amount":
+      return "O cartão não tem limite/saldo suficiente para este valor. Tente outro cartão ou fale com a gente no WhatsApp.";
+    case "cc_rejected_bad_filled_card_number":
+      return "Confira o número do cartão e tente novamente.";
+    case "cc_rejected_bad_filled_date":
+      return "Confira a data de validade do cartão e tente novamente.";
+    case "cc_rejected_bad_filled_security_code":
+      return "Confira o código de segurança do cartão e tente novamente.";
+    case "cc_rejected_bad_filled_other":
+      return "Confira os dados do cartão e tente novamente.";
+    case "cc_rejected_call_for_authorize":
+      return "O banco pediu autorização para esta compra. Autorize no app do banco e tente novamente, ou use outro cartão.";
+    case "cc_rejected_card_disabled":
+      return "Este cartão está desativado para compras online. Ative no banco ou tente outro cartão.";
+    case "cc_rejected_invalid_installments":
+      return "Este cartão não aceita o número de parcelas escolhido. Escolha outra opção de parcelamento.";
+    case "cc_rejected_max_attempts":
+      return "Muitas tentativas com este cartão. Aguarde um pouco ou tente outro cartão.";
+    case "cc_rejected_duplicated_payment":
+      return "Parece que este pagamento já foi feito. Confira a página de confirmação antes de tentar de novo.";
+    case "cc_rejected_high_risk":
+      return "O pagamento foi recusado por segurança. Tente outro cartão ou fale com a gente no WhatsApp.";
+    case "cc_rejected_3ds_challenge":
+    case "cc_rejected_3ds_mandatory":
+      return "A confirmação de segurança do banco não foi concluída. Tente novamente e conclua a confirmação no app do banco.";
+    default:
+      return "O pagamento com cartão foi recusado. Confira os dados, tente outro cartão ou fale com a gente no WhatsApp.";
+  }
+}
+
+function CardPaymentBlock({
+  order,
+  token,
+  onSettled,
+}: {
+  order: Order;
+  token?: string;
+  onSettled?: () => void;
+}) {
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
+  const brickContainerId = `av-card-brick-${uid}`;
+  const statusContainerId = `av-card-status-${uid}`;
+  /* undefined = still loading the key, null = not configured. */
+  const [publicKey, setPublicKey] = useState<string | null | undefined>(
+    undefined,
+  );
+  const [result, setResult] = useState<CardPaymentOutcome | null>(null);
+  const [errorMsg, setErrorMsg] = useState("");
+  const [brickReady, setBrickReady] = useState(false);
+  const readyRef = useRef(false);
+  const settledRef = useRef(onSettled);
+  settledRef.current = onSettled;
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .getStore({})
+      .then((data) => {
+        if (alive) setPublicKey(data.mercadoPagoPublicKey ?? null);
+      })
+      .catch(() => {
+        if (alive) setPublicKey(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const existingBlocking =
+    !result &&
+    !!order.paymentId &&
+    !!order.paymentStatus &&
+    CARD_BLOCKING_STATUSES.includes(order.paymentStatus);
+  const resultBlocking =
+    !!result &&
+    result.status !== "rejected" &&
+    result.status !== "cancelled";
+  const showBrick = !!publicKey && !existingBlocking && !resultBlocking;
+
+  useEffect(() => {
+    if (!showBrick || !publicKey) return;
+    let cancelled = false;
+    let controller: MpBrickController | null = null;
+    setBrickReady(false);
+    readyRef.current = false;
+    void (async () => {
+      try {
+        const MercadoPago = await loadMercadoPagoSdk();
+        if (cancelled) return;
+        const mp = new MercadoPago(publicKey, { locale: "pt-BR" });
+        controller = await mp.bricks().create(
+          "cardPayment",
+          brickContainerId,
+          {
+            initialization: {
+              amount: order.totalCents / 100,
+              payer: { email: order.customerEmail },
+            },
+            customization: {
+              paymentMethods: {
+                maxInstallments: 12,
+                types: { excluded: ["debit_card"] },
+              },
+            },
+            callbacks: {
+              onReady: () => {
+                readyRef.current = true;
+                if (!cancelled) setBrickReady(true);
+              },
+              onSubmit: async (formData: {
+                token: string;
+                installments: number;
+                payment_method_id: string;
+                issuer_id?: string | number;
+                payer?: {
+                  email?: string;
+                  identification?: { type: string; number: string };
+                };
+              }) => {
+                setErrorMsg("");
+                let outcome: CardPaymentOutcome;
+                try {
+                  outcome = await api.payWithCard({
+                    code: order.code,
+                    token,
+                    cardToken: formData.token,
+                    paymentMethodId: formData.payment_method_id,
+                    issuerId:
+                      formData.issuer_id !== undefined &&
+                      formData.issuer_id !== null &&
+                      formData.issuer_id !== ""
+                        ? String(formData.issuer_id)
+                        : undefined,
+                    installments: formData.installments,
+                    identification: formData.payer?.identification,
+                  });
+                } catch (e) {
+                  const message =
+                    e instanceof Error
+                      ? e.message
+                      : "Não foi possível processar o cartão. Tente novamente.";
+                  setErrorMsg(message);
+                  throw new Error(message);
+                }
+                setResult(outcome);
+                settledRef.current?.();
+                if (
+                  outcome.status === "rejected" ||
+                  outcome.status === "cancelled"
+                ) {
+                  const message = cardRejectionMessage(outcome.statusDetail);
+                  setErrorMsg(message);
+                  /* Rejecting lets the Brick re-enable the form so the
+                     customer can try another card. */
+                  throw new Error(message);
+                }
+                return outcome;
+              },
+              onError: () => {
+                if (!readyRef.current && !cancelled) {
+                  setErrorMsg(
+                    "Não foi possível carregar o formulário de cartão. Recarregue a página ou fale com a gente no WhatsApp.",
+                  );
+                }
+              },
+            },
+          },
+        );
+        if (cancelled) controller.unmount?.();
+      } catch {
+        if (!cancelled) {
+          setErrorMsg(
+            "Não foi possível carregar o formulário de cartão. Recarregue a página ou fale com a gente no WhatsApp.",
+          );
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+      controller?.unmount?.();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showBrick, publicKey, order.code, order.totalCents, token]);
+
+  /* 3D Secure: render the official Status Screen Brick immediately
+     when the issuer asks for the bank challenge. */
+  const threeDs = result?.threeDsInfo ?? null;
+  const challengePaymentId =
+    result?.status === "pending_challenge" ? result.paymentId : null;
+  useEffect(() => {
+    if (!publicKey || !threeDs || !challengePaymentId) return;
+    let cancelled = false;
+    let controller: MpBrickController | null = null;
+    void (async () => {
+      try {
+        const MercadoPago = await loadMercadoPagoSdk();
+        if (cancelled) return;
+        const mp = new MercadoPago(publicKey, { locale: "pt-BR" });
+        const numericId = Number(challengePaymentId);
+        controller = await mp.bricks().create(
+          "statusScreen",
+          statusContainerId,
+          {
+            initialization: {
+              paymentId: Number.isFinite(numericId)
+                ? numericId
+                : challengePaymentId,
+              additionalInfo: {
+                externalResourceURL: threeDs.externalResourceUrl,
+                creq: threeDs.creq,
+              },
+            },
+            callbacks: {
+              onReady: () => undefined,
+              onError: () => {
+                if (!cancelled) {
+                  setErrorMsg(
+                    "Não foi possível abrir a confirmação do banco. Esta página atualiza sozinha quando o banco responder; se demorar, fale com a gente no WhatsApp.",
+                  );
+                }
+              },
+            },
+          },
+        );
+        if (cancelled) controller.unmount?.();
+      } catch {
+        if (!cancelled) {
+          setErrorMsg(
+            "Não foi possível abrir a confirmação do banco. Esta página atualiza sozinha quando o banco responder; se demorar, fale com a gente no WhatsApp.",
+          );
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+      controller?.unmount?.();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [publicKey, threeDs, challengePaymentId]);
+
+  const pendingMessage = (status: string | null): string =>
+    status === "pending_challenge"
+      ? "Seu banco pediu uma confirmação de segurança (3D Secure). Conclua a confirmação abaixo ou no app do banco — esta página atualiza sozinha."
+      : status === "approved" || status === "authorized"
+        ? "Pagamento com cartão aprovado! Estamos confirmando o pedido — esta página atualiza sozinha em alguns instantes."
+        : "Pagamento com cartão em análise pelo Mercado Pago/banco. Não pague de novo: esta página atualiza sozinha quando houver resposta, e você também recebe a confirmação por e-mail.";
+
+  return (
+    <div className="mt-3">
+      <p className="leading-relaxed text-[var(--dim)]">
+        Pague{" "}
+        <strong className="price-num text-[var(--text)]">
+          {BRLCents(order.totalCents)}
+        </strong>{" "}
+        com cartão de crédito em até 12x aqui mesmo, sem sair do site. O
+        formulário é do Mercado Pago e os dados do cartão não passam
+        pela loja. As parcelas aparecem com valor e total — incluindo
+        juros, se houver — antes de você confirmar.
+        {order.discountCents > 0 &&
+          " O desconto do cupom já está aplicado neste total."}
+      </p>
+
+      {publicKey === undefined && (
+        <p
+          role="status"
+          className="mt-4 inline-flex items-center gap-2 font-medium text-[var(--dim)]"
+        >
+          <SpinnerIcon /> Carregando o formulário de cartão…
+        </p>
+      )}
+
+      {publicKey === null && (
+        <div
+          role="alert"
+          className="mt-4 rounded-2xl bg-[#fdf3e7] px-4 py-3 leading-relaxed text-[#8a4b12]"
+        >
+          <p className="font-semibold">
+            O pagamento com cartão está temporariamente indisponível
+            nesta página.
+          </p>
+          <p className="mt-1">
+            Seu pedido {order.code} continua registrado. Você pode fazer
+            um novo pedido pagando no Pix (com 10% OFF pelo cupom{" "}
+            {COUPON_CODE}) ou falar com a gente no WhatsApp{" "}
+            <a
+              className="font-semibold underline-offset-4 hover:underline"
+              href={WHATSAPP_LINK}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {COMPANY.whatsappDisplay}
+            </a>{" "}
+            para concluir a compra.
+          </p>
+        </div>
+      )}
+
+      {existingBlocking && (
+        <p
+          role="status"
+          className="mt-4 rounded-2xl bg-[var(--ok)]/10 px-4 py-3 font-medium leading-relaxed text-[var(--text)]"
+        >
+          {pendingMessage(order.paymentStatus)}
+        </p>
+      )}
+
+      {resultBlocking && result && (
+        <p
+          role="status"
+          className="mt-4 rounded-2xl bg-[var(--ok)]/10 px-4 py-3 font-medium leading-relaxed text-[var(--text)]"
+        >
+          {pendingMessage(result.status)}
+        </p>
+      )}
+
+      {challengePaymentId && threeDs && (
+        <div
+          id={statusContainerId}
+          aria-label="Confirmação de segurança do banco"
+          className="mt-4 w-full"
+        />
+      )}
+
+      {!result &&
+        !existingBlocking &&
+        (order.paymentStatus === "rejected" ||
+          order.paymentStatus === "cancelled") && (
+          <p
+            role="alert"
+            className="mt-4 rounded-2xl bg-[#fdf3e7] px-4 py-3 font-medium leading-relaxed text-[#8a4b12]"
+          >
+            A última tentativa com cartão não foi aprovada. Confira os
+            dados ou tente outro cartão abaixo.
+          </p>
+        )}
+
+      {errorMsg && (
+        <p
+          role="alert"
+          className="mt-4 rounded-2xl bg-[#fdf3e7] px-4 py-3 font-medium leading-relaxed text-[#8a4b12]"
+        >
+          {errorMsg}
+        </p>
+      )}
+
+      {showBrick && (
+        <>
+          {!brickReady && !errorMsg && (
+            <p
+              role="status"
+              className="mt-4 inline-flex items-center gap-2 font-medium text-[var(--dim)]"
+            >
+              <SpinnerIcon /> Carregando o formulário de cartão…
+            </p>
+          )}
+          <div
+            id={brickContainerId}
+            aria-label="Formulário de pagamento com cartão de crédito"
+            className="mt-4 w-full focus-within:outline-2 focus-within:outline-offset-4 focus-within:outline-[var(--accent)]"
+          />
+        </>
+      )}
+    </div>
+  );
+}
+
 /* ---------- identidade da empresa e páginas institucionais ----------
    Dados oficiais do MEI (aberto em 11/12/2026). A AppleVerse é o nome
    da loja online; quem vende é a empresa abaixo. Estes textos aparecem
@@ -1100,9 +1560,11 @@ function LegalSections() {
         </p>
         <p>
           Os produtos vendidos são novos, lacrados e acompanhados de nota
-          fiscal. O pagamento é processado pelo Mercado Pago (Pix, cartão de
-          crédito em até 12x ou boleto), sem que os dados do seu cartão
-          passem por esta loja. As condições do parcelamento no cartão pelo Mercado Pago, incluindo juros se houver, são exibidas no pagamento.
+          fiscal. O pagamento é processado pelo Mercado Pago: Pix por QR
+          Code, cartão de crédito em até 12x no formulário dentro do
+          próprio site ou boleto. Os dados do seu cartão não passam por
+          esta loja, e as parcelas aparecem com valor e total, incluindo
+          juros se houver, antes de você confirmar.
           Com o cupom {COUPON_CODE}, você tem 10% OFF pagando no Pix e 5%
           OFF no cartão de crédito; no boleto, no saldo e em outros meios o
           cupom não vale.
@@ -1234,13 +1696,19 @@ function LegalSections() {
           cartão de crédito em até 12x, ou boleto e outros meios) e recebe
           um código de pedido. No Pix, o pagamento é feito pelo QR Code ou
           código copia-e-cola exibidos na página de confirmação do pedido,
-          com validade informada na própria página; nas demais formas, você
-          recebe um link de pagamento do Mercado Pago. O desconto do cupom{" "}
+          com validade informada na própria página. No cartão de crédito,
+          o pagamento é feito no formulário do Mercado Pago dentro da
+          própria página de confirmação, sem sair do site; saldo em conta
+          e linha de crédito do Mercado Pago não são oferecidos nessa
+          forma. No boleto e outros meios, você recebe um link de
+          pagamento do Mercado Pago. O desconto do cupom{" "}
           {COUPON_CODE} (10% OFF no Pix e 5% OFF no cartão de crédito) é
           aplicado conforme a forma escolhida e não vale para boleto, saldo
           em conta ou outros meios. O pedido é confirmado após a aprovação
-          do pagamento pelo Mercado Pago. As condições do parcelamento no cartão pelo Mercado Pago, incluindo juros se houver, são exibidas no pagamento. Não coletamos nem armazenamos os dados
-          do seu cartão.
+          do pagamento pelo Mercado Pago. As parcelas do cartão aparecem
+          com valor e total, incluindo juros se houver, antes da
+          confirmação. Não coletamos nem armazenamos os dados do seu
+          cartão.
           Confira os dados de entrega antes de confirmar: endereço incorreto
           ou incompleto pode atrasar ou impedir a entrega.
         </p>
@@ -1325,9 +1793,12 @@ function LegalSections() {
           <li>
             Dados da compra: produtos, valores, código do pedido, forma de
             pagamento escolhida e status do pagamento retornado pelo
-            Mercado Pago. Não coletamos dados
-            do seu cartão de crédito — o pagamento acontece no ambiente do
-            Mercado Pago.
+            Mercado Pago. Não coletamos nem armazenamos dados do seu
+            cartão de crédito: o formulário de cartão dentro do site é do
+            Mercado Pago, que tokeniza o cartão no seu navegador. O
+            CPF/CNPJ que você informa nesse formulário é enviado ao
+            Mercado Pago para processar o pagamento e não é guardado
+            pela loja.
           </li>
           <li>
             Dados de atendimento: nome, telefone/WhatsApp, e-mail e o
@@ -1457,13 +1928,15 @@ function LegalSections() {
           <li>
             <strong className="text-[var(--text)]">Resend</strong> — envio
             dos e-mails automáticos do pedido; recebe seu nome, e-mail,
-            itens, valores, código do pedido, o link pessoal de
-            confirmação e o link de pagamento.
+            itens, valores, código do pedido e o link pessoal de
+            confirmação (e o link de pagamento, no boleto e outros
+            meios).
           </li>
           <li>
             <strong className="text-[var(--text)]">Mercado Pago</strong> —
             processamento do pagamento; recebe o valor, a descrição dos
-            itens, o código do pedido e o seu e-mail.
+            itens, o código do pedido, o seu e-mail e, no cartão, o token
+            do cartão e o CPF/CNPJ informados no formulário dele.
           </li>
           <li>
             <strong className="text-[var(--text)]">
@@ -1766,17 +2239,11 @@ export function App() {
         if (!alive) return;
         setConfirmationOrder(data.order);
         setConfirmationLoading(false);
-        /* Poll while the payment is being built and, for Pix, until
-           it is approved (the server re-checks the Pix payment on
-           each read, so this flips to paid even without the webhook)
-           or the QR expires. */
-        if (
-          data.order &&
-          (data.order.status === "aguardando_link" ||
-            (data.order.paymentMethod === "pix" &&
-              !isOrderPaid(data.order) &&
-              !isPixExpired(data.order)))
-        ) {
+        /* Poll while the payment is being built and, for Pix/card,
+           until it is approved (the server re-checks the stored
+           payment on each read, so this flips to paid even without
+           the webhook) or the Pix QR expires. */
+        if (data.order && isOrderAwaitingPayment(data.order)) {
           timer = setTimeout(() => void tick(), 4000);
         }
       } catch {
@@ -1851,14 +2318,7 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orderCredentials]);
   useEffect(() => {
-    if (
-      !orders.some(
-        (o) =>
-          o.status === "aguardando_link" ||
-          (o.paymentMethod === "pix" && !isOrderPaid(o) && !isPixExpired(o)),
-      )
-    )
-      return;
+    if (!orders.some(isOrderAwaitingPayment)) return;
     const t = setInterval(() => void refreshOrders(orderCredentials), 4000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1944,13 +2404,7 @@ export function App() {
     void refreshOrder(orderCode, orderCredentials);
     const t = setInterval(async () => {
       const o = await refreshOrder(orderCode, orderCredentials);
-      if (
-        !alive ||
-        (o &&
-          o.status !== "aguardando_link" &&
-          !(o.paymentMethod === "pix" && !isOrderPaid(o) && !isPixExpired(o)))
-      )
-        clearInterval(t);
+      if (!alive || (o && !isOrderAwaitingPayment(o))) clearInterval(t);
     }, 4000);
     return () => {
       alive = false;
@@ -2369,7 +2823,9 @@ export function App() {
                     ? "o pagamento já foi aprovado."
                     : order.paymentMethod === "pix"
                       ? "pague pelo QR Code Pix na seção abaixo."
-                      : "o pagamento é concluído no Mercado Pago, na seção abaixo."}{" "}
+                      : order.paymentMethod === "cartao" && !order.initPoint
+                        ? "pague com cartão no formulário abaixo, sem sair do site."
+                        : "o pagamento é concluído no Mercado Pago, na seção abaixo."}{" "}
                   Enviamos a confirmação para o seu e-mail. Guarde também o
                   código e o link do pedido usando os botões mais abaixo
                   nesta página.
@@ -2408,7 +2864,9 @@ export function App() {
                       <SpinnerIcon />{" "}
                       {order.paymentMethod === "pix"
                         ? "Gerando seu QR Code Pix…"
-                        : "Gerando seu link de pagamento do Mercado Pago…"}
+                        : order.paymentMethod === "cartao"
+                          ? "Preparando o pagamento com cartão…"
+                          : "Gerando seu link de pagamento do Mercado Pago…"}
                     </p>
                     <p className="mt-2 text-sm leading-relaxed text-[var(--dim)]">
                       Isso leva alguns instantes e esta página atualiza
@@ -2423,15 +2881,42 @@ export function App() {
                     onRetry={() => retryConfirmation(order.code)}
                     retryPending={confirmationRetryPending}
                   />
+                ) : order.status === "link_pronto" &&
+                  order.paymentMethod === "cartao" &&
+                  !order.initPoint ? (
+                  <CardPaymentBlock
+                    order={order}
+                    token={
+                      confirmationRoute.token ??
+                      orderCredentials.find((c) => c.code === order.code)
+                        ?.token
+                    }
+                    onSettled={() => {
+                      void api
+                        .getOrder({
+                          code: order.code,
+                          token:
+                            confirmationRoute.token ??
+                            orderCredentials.find((c) => c.code === order.code)
+                              ?.token,
+                        })
+                        .then((data) => {
+                          if (data.order) setConfirmationOrder(data.order);
+                        })
+                        .catch(() => undefined);
+                      void refreshOrders(orderCredentials);
+                    }}
+                  />
                 ) : order.status === "link_pronto" && order.initPoint ? (
                   <>
                     <p className="mt-2 leading-relaxed text-[var(--dim)]">
                       {order.paymentMethod === "cartao" ? (
                         <>
-                          Seu link está pronto. Pague com cartão de
-                          crédito em até 12x no ambiente seguro do Mercado
-                          Pago. As condições do parcelamento, incluindo
-                          juros se houver, são exibidas no pagamento.
+                          Seu link de pagamento já foi gerado. Pague com
+                          cartão de crédito em até 12x no ambiente seguro
+                          do Mercado Pago. As condições do parcelamento,
+                          incluindo juros se houver, são exibidas no
+                          pagamento.
                         </>
                       ) : order.paymentMethod === "outros" ? (
                         <>
@@ -2457,7 +2942,7 @@ export function App() {
                       className={`${btnPrimary} mt-4 w-full text-lg`}
                     >
                       {order.paymentMethod === "cartao"
-                        ? `Pagar ${BRLCents(order.totalCents)} com cartão no Mercado Pago`
+                        ? `Pagar ${BRLCents(order.totalCents)} com cartão pelo link já gerado`
                         : `Pagar ${BRLCents(order.totalCents)} no Mercado Pago`}
                     </a>
                   </>
@@ -2467,7 +2952,9 @@ export function App() {
                       {order.error ??
                         (order.paymentMethod === "pix"
                           ? "Não foi possível gerar o QR Code Pix."
-                          : "Não foi possível gerar o link de pagamento.")}
+                          : order.paymentMethod === "cartao"
+                            ? "Não foi possível preparar o pagamento com cartão."
+                            : "Não foi possível gerar o link de pagamento.")}
                     </p>
                     <button
                       type="button"
@@ -2481,12 +2968,36 @@ export function App() {
                         </>
                       ) : order.paymentMethod === "pix" ? (
                         "Gerar QR Code Pix novamente"
+                      ) : order.paymentMethod === "cartao" ? (
+                        "Preparar pagamento com cartão"
                       ) : (
                         "Gerar link novamente"
                       )}
                     </button>
                   </>
-                ) : null}
+                ) : (
+                  <>
+                    <p className="mt-2 font-medium text-[var(--accent)]" role="alert">
+                      O pagamento deste pedido ainda não está pronto.
+                      Tente novamente ou fale com a gente no WhatsApp{" "}
+                      {COMPANY.whatsappDisplay}.
+                    </p>
+                    <button
+                      type="button"
+                      className={`${btnPrimary} mt-4 w-full`}
+                      disabled={confirmationRetryPending}
+                      onClick={() => retryConfirmation(order.code)}
+                    >
+                      {confirmationRetryPending ? (
+                        <>
+                          <SpinnerIcon /> Tentando de novo…
+                        </>
+                      ) : (
+                        "Tentar de novo"
+                      )}
+                    </button>
+                  </>
+                )}
               </section>
 
               {/* order summary */}
@@ -2825,7 +3336,7 @@ export function App() {
                     cupom
                   </p>
                   <p className="mt-1 text-xs text-[var(--dim)]">
-                    Condições e juros, se houver, são exibidos no pagamento pelo Mercado Pago.
+                    Parcelas e juros, se houver, são exibidos no formulário de cartão.
                   </p>
                 </div>
               )}
@@ -2865,7 +3376,7 @@ export function App() {
               <span className="shrink-0 text-[var(--accent)]">
                 <CardIcon />
               </span>
-              10% OFF no Pix e 5% OFF no cartão com {COUPON_CODE} · até 12x no cartão pelo Mercado Pago (condições exibidas no pagamento)
+              10% OFF no Pix e 5% OFF no cartão com {COUPON_CODE} · até 12x no cartão aqui no site (parcelas exibidas no formulário)
             </li>
             <li className="flex items-center gap-2.5">
               <span className="shrink-0 text-[var(--accent)]">
@@ -2998,7 +3509,7 @@ export function App() {
                   <p className="price-num text-sm text-[var(--dim)]">
                     em até 12x no cartão
                     <span className="block text-xs">
-                      pelo Mercado Pago; condições/juros, se houver, no pagamento
+                      processado pelo Mercado Pago; parcelas/juros exibidos no formulário
                     </span>
                   </p>
                 </div>
@@ -3280,7 +3791,7 @@ export function App() {
                         <p className="price-num text-sm text-[var(--dim)]">
                           em até 12x no cartão
                           <span className="block text-xs">
-                            pelo Mercado Pago; condições/juros, se houver, no pagamento
+                            processado pelo Mercado Pago; parcelas/juros exibidos no formulário
                           </span>
                         </p>
                       </>
@@ -3447,8 +3958,8 @@ export function App() {
         ) : orders.length === 0 ? (
           <p className="mt-3 text-[var(--dim)]">
             Nenhum pedido neste navegador ainda. Quando você finalizar uma
-            compra, o pedido e o pagamento (QR Code Pix ou link do Mercado
-            Pago) aparecem aqui.
+            compra, o pedido e o pagamento (QR Code Pix, formulário de
+            cartão ou link do Mercado Pago) aparecem aqui.
           </p>
         ) : (
           <ul className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -3513,6 +4024,18 @@ export function App() {
                   )}
                 {!isOrderPaid(o) &&
                   o.status === "link_pronto" &&
+                  o.paymentMethod === "cartao" &&
+                  !o.initPoint && (
+                    <button
+                      type="button"
+                      className={`${btnPrimary} mt-3 w-full`}
+                      onClick={() => goToConfirmation(o.code)}
+                    >
+                      Pagar com cartão
+                    </button>
+                  )}
+                {!isOrderPaid(o) &&
+                  o.status === "link_pronto" &&
                   o.paymentMethod !== "pix" &&
                   o.initPoint && (
                     <a
@@ -3522,7 +4045,7 @@ export function App() {
                       className={`${btnPrimary} mt-3 w-full`}
                     >
                       {o.paymentMethod === "cartao"
-                        ? "Pagar com cartão no Mercado Pago"
+                        ? "Pagar com cartão pelo link já gerado"
                         : "Pagar no Mercado Pago"}
                     </a>
                   )}
@@ -3531,7 +4054,9 @@ export function App() {
                     <SpinnerIcon />{" "}
                     {o.paymentMethod === "pix"
                       ? "Gerando QR Code Pix…"
-                      : "Gerando link de pagamento…"}
+                      : o.paymentMethod === "cartao"
+                        ? "Preparando pagamento com cartão…"
+                        : "Gerando link de pagamento…"}
                   </p>
                 )}
                 {o.status === "falhou" && !isOrderPaid(o) && (
@@ -3540,7 +4065,9 @@ export function App() {
                       {o.error ??
                         (o.paymentMethod === "pix"
                           ? "Não foi possível gerar o QR Code Pix."
-                          : "Não foi possível gerar o link de pagamento.")}
+                          : o.paymentMethod === "cartao"
+                            ? "Não foi possível preparar o pagamento com cartão."
+                            : "Não foi possível gerar o link de pagamento.")}
                     </p>
                     <button
                       type="button"
@@ -3550,7 +4077,9 @@ export function App() {
                     >
                       {o.paymentMethod === "pix"
                         ? "Gerar QR Code Pix novamente"
-                        : "Gerar link novamente"}
+                        : o.paymentMethod === "cartao"
+                          ? "Preparar pagamento com cartão"
+                          : "Gerar link novamente"}
                     </button>
                   </div>
                 )}
@@ -3582,7 +4111,7 @@ export function App() {
         <h2 className="text-3xl font-semibold tracking-tight">Perguntas frequentes</h2>
         <div className="mt-4 divide-y divide-[var(--border)] av-card px-6 sm:px-8">
           {[
-            ["Como funciona o pagamento?", "Na sacola ou no fechamento da compra, você escolhe a forma de pagamento: Pix (QR Code e código copia-e-cola na página de confirmação do pedido), cartão de crédito em até 12x ou boleto e outros meios (link do Mercado Pago). Nenhum dado de cartão passa por esta loja. As condições do parcelamento no cartão pelo Mercado Pago, incluindo juros se houver, são exibidas no pagamento."],
+            ["Como funciona o pagamento?", "Na sacola ou no fechamento da compra, você escolhe a forma de pagamento: Pix (QR Code e código copia-e-cola na página de confirmação do pedido), cartão de crédito em até 12x no formulário dentro do próprio site, sem sair da página, ou boleto e outros meios (link do Mercado Pago). O formulário de cartão é do Mercado Pago e nenhum dado de cartão passa por esta loja. As parcelas aparecem com valor e total, incluindo juros se houver, antes de você confirmar."],
             ["Qual o prazo de entrega?", "O prazo total é de 7 a 10 dias úteis, contado da confirmação do pagamento e já incluindo até 3 dias úteis de compra/preparação do produto mais o transporte. A estimativa exata depende do seu CEP e da opção escolhida (PAC, SEDEX ou Expresso na Grande São Paulo) — use a calculadora de entrega acima para ver prazos e valores."],
             ["Vocês têm retirada?", "Sim: escolha \"Retirada em Campinas (agendar pelo WhatsApp)\" no fechamento da compra, com frete R$ 0 e sem informar endereço de entrega. Depois que o pagamento for aprovado, agendamos qualquer dia e horário com você pelo WhatsApp (19) 3195-1955. O horário de atendimento (8h às 18h) vale para os canais de contato, não para a retirada agendada."],
             ["O iPhone é novo? Tem garantia?", "Sim: novo, lacrado, com nota fiscal, garantia legal de 90 dias (CDC) e garantia Apple de 1 ano. Você tem 7 dias corridos do recebimento para desistir da compra, sem precisar justificar (CDC) — veja a Política de troca e devolução no rodapé."],
@@ -3600,7 +4129,7 @@ export function App() {
       <section className="mx-auto grid max-w-6xl grid-cols-1 gap-4 px-4 pt-16 sm:grid-cols-2 sm:px-6 lg:grid-cols-4" aria-label="Vantagens da loja">
         {[
           { icon: <TruckIcon />, title: "Entrega para todo o Brasil", text: `Entrega em 7 a 10 dias úteis após a confirmação do pagamento. PAC grátis em compras a partir de ${BRL(FREE_PAC_THRESHOLD)}, com retirada em Campinas/SP mediante agendamento pelo WhatsApp, em qualquer dia e horário combinados.` },
-          { icon: <CardIcon />, title: "10% OFF no Pix, 5% no cartão", text: `Com o cupom ${COUPON_CODE}: 10% OFF no Pix e 5% OFF no cartão de crédito em até 12x pelo Mercado Pago. No boleto e outros meios o cupom não vale. As condições do parcelamento no cartão, incluindo juros se houver, são exibidas no pagamento.` },
+          { icon: <CardIcon />, title: "10% OFF no Pix, 5% no cartão", text: `Com o cupom ${COUPON_CODE}: 10% OFF no Pix e 5% OFF no cartão de crédito em até 12x, pago aqui no site em formulário do Mercado Pago. No boleto e outros meios o cupom não vale. As parcelas aparecem com valor e total, incluindo juros se houver, antes de confirmar.` },
           { icon: <RefreshIcon />, title: "Troca e devolução", text: "7 dias corridos do recebimento para desistir da compra, conforme a política de trocas e devoluções." },
           { icon: <ShieldIcon />, title: "Compra segura", text: "Produtos lacrados, com nota fiscal, garantia legal de 90 dias e garantia Apple de 1 ano; pagamento pelo Mercado Pago." },
         ].map((b) => (
@@ -3855,7 +4384,7 @@ export function App() {
                   {paymentMethod === "pix"
                     ? "Pagamento no Pix pelo Mercado Pago: o QR Code aparece na confirmação do pedido."
                     : paymentMethod === "cartao"
-                      ? "Pagamento em até 12x no cartão pelo Mercado Pago; condições e juros, se houver, são exibidos no pagamento."
+                      ? "Pagamento em até 12x no cartão aqui no site, em formulário do Mercado Pago; parcelas e juros, se houver, são exibidos antes de confirmar."
                       : "Pagamento pelo Mercado Pago no boleto e outros meios, sem desconto do cupom."}
                 </p>
                 <button type="button" className={`${btnPrimary} mt-4 w-full`} onClick={() => openCheckout()}>
@@ -3980,7 +4509,7 @@ export function App() {
                             OFF), em até 12x · boleto e outros meios sem
                             desconto do cupom
                             <span className="block text-xs">
-                              Condições e juros, se houver, são exibidos no pagamento pelo Mercado Pago.
+                              Parcelas e juros, se houver, são exibidos no formulário de cartão.
                             </span>
                           </p>
                           <p className="mt-2 text-sm leading-relaxed text-[var(--dim)]">
@@ -4380,7 +4909,7 @@ export function App() {
                     ) : paymentMethod === "pix" ? (
                       "Confirmar e gerar QR Code Pix"
                     ) : paymentMethod === "cartao" ? (
-                      "Confirmar e gerar pagamento com cartão"
+                      "Confirmar e pagar com cartão"
                     ) : (
                       "Confirmar e gerar pagamento no Mercado Pago"
                     )}
@@ -4419,11 +4948,12 @@ export function App() {
                       </>
                     ) : paymentMethod === "cartao" ? (
                       <>
-                        Você paga com cartão de crédito em até 12x no
-                        ambiente do Mercado Pago. As condições do
-                        parcelamento, incluindo juros se houver, são
-                        exibidas no pagamento. Nenhum dado de cartão passa
-                        por esta loja.
+                        Você paga com cartão de crédito em até 12x aqui
+                        mesmo, no formulário do Mercado Pago na página de
+                        confirmação do pedido, sem sair do site. As
+                        parcelas aparecem com valor e total, incluindo
+                        juros se houver, antes de confirmar. Nenhum dado
+                        de cartão passa por esta loja.
                       </>
                     ) : (
                       <>
@@ -4451,7 +4981,9 @@ export function App() {
                       <SpinnerIcon />{" "}
                       {currentOrder?.paymentMethod === "pix"
                         ? "Gerando seu QR Code Pix…"
-                        : "Gerando seu link de pagamento do Mercado Pago…"}
+                        : currentOrder?.paymentMethod === "cartao"
+                          ? "Preparando o pagamento com cartão…"
+                          : "Gerando seu link de pagamento do Mercado Pago…"}
                     </p>
                     <p className="mx-auto mt-3 max-w-sm text-sm leading-relaxed text-[var(--dim)]">
                       Isso leva alguns instantes. Você pode fechar esta janela: o
@@ -4474,6 +5006,24 @@ export function App() {
                     </>
                   )}
                 {currentOrder?.status === "link_pronto" &&
+                  currentOrder.paymentMethod === "cartao" &&
+                  !currentOrder.initPoint && (
+                    <div className="text-left">
+                      <CardPaymentBlock
+                        order={currentOrder}
+                        token={
+                          orderCredentials.find(
+                            (c) => c.code === currentOrder.code,
+                          )?.token
+                        }
+                        onSettled={() => {
+                          void refreshOrder(currentOrder.code, orderCredentials);
+                          void refreshOrders(orderCredentials);
+                        }}
+                      />
+                    </div>
+                  )}
+                {currentOrder?.status === "link_pronto" &&
                   currentOrder.paymentMethod !== "pix" &&
                   currentOrder.initPoint && (
                   <>
@@ -4487,7 +5037,7 @@ export function App() {
                       className={`${btnPrimary} mt-5 w-full text-lg`}
                     >
                       {currentOrder.paymentMethod === "cartao"
-                        ? "Pagar com cartão no Mercado Pago"
+                        ? "Pagar com cartão pelo link já gerado"
                         : "Pagar no Mercado Pago"}
                     </a>
                     <p className="mx-auto mt-3 max-w-sm text-sm leading-relaxed text-[var(--dim)]">
@@ -4505,7 +5055,9 @@ export function App() {
                       {currentOrder.error ??
                         (currentOrder.paymentMethod === "pix"
                           ? "Não foi possível gerar o QR Code Pix."
-                          : "Não foi possível gerar o link de pagamento.")}
+                          : currentOrder.paymentMethod === "cartao"
+                            ? "Não foi possível preparar o pagamento com cartão."
+                            : "Não foi possível gerar o link de pagamento.")}
                     </p>
                     <button
                       type="button"
@@ -4517,6 +5069,8 @@ export function App() {
                         <><SpinnerIcon /> Tentando de novo…</>
                       ) : currentOrder.paymentMethod === "pix" ? (
                         "Gerar QR Code Pix novamente"
+                      ) : currentOrder.paymentMethod === "cartao" ? (
+                        "Preparar pagamento com cartão"
                       ) : (
                         "Gerar link novamente"
                       )}
@@ -4643,13 +5197,19 @@ function SaveConfirmation({
         : [
             "Pagamento no Pix: abra a confirmação do pedido para ver o QR Code e o código copia-e-cola.",
           ]
-      : order.initPoint
-        ? [
-            order.paymentMethod === "cartao"
-              ? `Link de pagamento com cartão no Mercado Pago: ${order.initPoint}`
-              : `Link de pagamento no Mercado Pago: ${order.initPoint}`,
-          ]
-        : [];
+      : order.paymentMethod === "cartao" && !order.initPoint
+        ? isOrderPaid(order)
+          ? ["Pagamento com cartão aprovado."]
+          : [
+              "Pagamento com cartão: abra a confirmação do pedido para pagar no formulário, sem sair do site.",
+            ]
+        : order.initPoint
+          ? [
+              order.paymentMethod === "cartao"
+                ? `Link de pagamento com cartão já gerado: ${order.initPoint}`
+                : `Link de pagamento no Mercado Pago: ${order.initPoint}`,
+            ]
+          : [];
   /* The tokenized link stays in the customer's own e-mail/browser: the
      WhatsApp share URL would carry the access token in its query string
      (logs/referrers, forwarding), so WhatsApp gets only the tokenless
@@ -4768,13 +5328,19 @@ function OrderStatus({ order }: { order: Order }) {
       <span className="rounded-full bg-[var(--accent)]/15 px-3 py-1 text-xs font-semibold text-[var(--accent)]">
         {order.paymentMethod === "pix"
           ? "QR Code não gerado"
-          : "Link não gerado"}
+          : order.paymentMethod === "cartao"
+            ? "Cartão não preparado"
+            : "Link não gerado"}
       </span>
     );
   }
   return (
     <span className="rounded-full bg-[var(--accent2)]/15 px-3 py-1 text-xs font-semibold text-[#a84a1a]">
-      {order.paymentMethod === "pix" ? "Gerando QR Code Pix…" : "Gerando link…"}
+      {order.paymentMethod === "pix"
+        ? "Gerando QR Code Pix…"
+        : order.paymentMethod === "cartao"
+          ? "Preparando cartão…"
+          : "Gerando link…"}
     </span>
   );
 }

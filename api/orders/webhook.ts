@@ -1,5 +1,7 @@
 // POST /api/orders/webhook — Mercado Pago payment notifications
-// (notification_url set on the Checkout Pro preference).
+// (notification_url set on the Pix/card payments and on the Checkout
+// Pro preference). It is the source of truth for marking an order
+// paid and sending the approved e-mail.
 //
 // The notification body is NEVER trusted: it only carries a payment id,
 // which verifyAndNotifyPayment re-checks against the Mercado Pago API

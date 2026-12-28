@@ -6,7 +6,7 @@ Watches e 12 Macs), as mesmas fotos por cor, sacola, calculadora de entrega
 por CEP, cupom APPLEVERSE10 (**10% OFF no Pix e 5% OFF no cartão de
 crédito**; sem desconto no boleto, no saldo e em outros meios), pedidos
 salvos e pagamento pelo **Mercado Pago em produção** (Pix direto com QR
-Code, cartão em até 12x ou boleto).
+Code, cartão em até 12x no formulário dentro do próprio site ou boleto).
 
 > Esta pasta é um projeto novo e separado. A loja dentro do Muse continua
 > existindo como seu painel de testes; a loja que vende de verdade é esta.
@@ -18,7 +18,7 @@ Code, cartão em até 12x ou boleto).
 | Vitrine, sacola e checkout (React + Vite) | Vercel (site estático) |
 | Pedidos e pagamento (`/api/*`) | Funções serverless da Vercel |
 | Pedidos | Postgres (Neon, plano gratuito) |
-| Pagamento | Mercado Pago (Pix direto via `/v1/payments` + Checkout Pro) — o Access Token fica **só** na variável de ambiente `MERCADO_PAGO_ACCESS_TOKEN`, nunca no código |
+| Pagamento | Mercado Pago (Pix direto e cartão transparente via `/v1/payments` + Checkout Pro só no boleto/outros) — o Access Token fica **só** na variável de ambiente `MERCADO_PAGO_ACCESS_TOKEN`, nunca no código; a chave pública do formulário de cartão fica em `MERCADO_PAGO_PUBLIC_KEY` |
 
 O servidor recalcula todos os preços a partir do catálogo (`src/catalog.ts`
 e `api/_catalog.ts` — mantenha os dois iguais) antes de criar o pedido: o
@@ -27,7 +27,8 @@ navegador do cliente nunca define o valor cobrado.
 **Preço só pelo catálogo (desde 24/12/2026):** o antigo ajuste de preço
 pela vitrine (`price_overrides`) foi desativado para a loja, as páginas
 estáticas `/produto/<id>` e o feed do Merchant Center nunca mostrarem
-preços diferentes. `GET /api/store` retorna sempre vazio e
+preços diferentes. `GET /api/store` retorna os overrides sempre vazios
+(e a chave pública do Mercado Pago para o formulário de cartão) e
 `POST /api/store/set-price` responde desativado (com limite de
 tentativas por IP); nenhuma chave de administrador é necessária — se a
 variável `LOJA_ADMIN_KEY` ainda existir na Vercel, ela pode ser apagada.
@@ -50,30 +51,54 @@ desconto na construção do pagamento:
   os 10%. A confirmação do pedido mostra o QR Code, o código
   copia-e-cola com botão de copiar, o valor e a validade, e atualiza
   sozinha até aprovar; se o Pix expirar, o retry gera um QR novo.
-- **Cartão:** preferência do Checkout Pro com o total já com 5% (se
-  cupom) e `payment_methods.excluded_payment_types` excluindo Pix
-  (`bank_transfer`), boleto (`ticket`), débito, pré-pago, linha de
-  crédito (`digital_currency`), voucher, cripto e ATM, com até 12
-  parcelas (condições/juros exibidos no pagamento — nunca prometa
-  parcelamento sem juros). O saldo em conta (`account_money`) não pode
-  ser excluído no Checkout Pro e é a única exceção possível nesse
-  caminho.
+- **Cartão (checkout transparente, desde 28/12/2026):** o pedido nasce
+  pronto para pagar (`link_pronto`, sem preferência e sem `init_point`)
+  e a página de confirmação mostra o **Card Payment Brick** oficial do
+  Mercado Pago (SDK `https://sdk.mercadopago.com/js/v2`, chave pública
+  de `MERCADO_PAGO_PUBLIC_KEY` via `GET /api/store`): o cliente digita
+  o cartão sem sair do site, o Brick tokeniza no navegador (dado de
+  cartão nunca passa pelo nosso servidor) e exibe até 12 parcelas com
+  valor e total, incluindo juros do cliente se houver — nunca prometa
+  parcelamento sem juros. O cupom de 5% já está no total do pedido,
+  que é o valor cobrado: `POST /api/orders/card-payment` recebe só o
+  token do Brick + parcelas + identificação do pagador (CPF/CNPJ
+  repassado ao Mercado Pago, nunca logado nem guardado), valida
+  pedido/token/forma/parcelas, cobra o total salvo no banco via
+  `POST /v1/payments` (`three_d_secure_mode: "optional"`, descritor
+  `APPLEVERSE`) com chave de idempotência determinística por tentativa
+  (hash de código + token do cartão), trava no banco contra duas
+  submissões simultâneas, limite de 10 tentativas/hora por pedido e
+  devolve aprovado/recusado/em análise/`pending_challenge` (3D Secure
+  renderizado pelo Status Screen Brick). Pagamento já
+  aprovado/pendente/em análise/desafio é reverificado e devolvido sem
+  criar outra cobrança; recusado/cancelado permite tentar outro
+  cartão. Saldo em conta e linha de crédito **não são oferecidos**
+  nesse caminho. **Sem `MERCADO_PAGO_PUBLIC_KEY` na Vercel, o site
+  mostra o cartão como temporariamente indisponível** (com Pix/WhatsApp
+  como saída, sem cair para o Checkout Pro redirecionado) — criar a
+  variável e redeployar ativa o formulário sem mudar código. Pedidos
+  antigos de cartão com `init_point` já gerado continuam pagando pelo
+  link antigo.
 - **Boleto e outros meios:** preferência normal do Checkout Pro, sem
   desconto do cupom; a sacola/checkout avisam isso quando o cupom está
   aplicado.
 
 Pedidos antigos sem `payment_method`: com desconto, o retry usa as
-exclusões do caminho cartão; sem desconto, preferência normal. A
-verificação de pagamento (webhook e retorno) confere aprovado +
-`external_reference` + BRL + valor exato **e o meio**: pedido Pix com
-desconto só é marcado pago se `payment_method_id` for `pix`, e pedido
-cartão com desconto só se `payment_type_id` for `credit_card` ou
-`account_money`; meio divergente é logado e não marca pago nem envia o
-e-mail de aprovado. Na leitura do pedido com token, um Pix pendente é
+exclusões do caminho cartão no Checkout Pro; sem desconto, preferência
+normal. A verificação de pagamento (webhook e retorno) confere aprovado
++ `external_reference` + BRL + valor exato **e o meio**: pedido Pix só
+é marcado pago se `payment_method_id` for `pix`, e pedido cartão só se
+`payment_type_id` for `credit_card` — `account_money` só vale para
+pedido antigo de cartão que já tem `init_point` (o saldo que o Checkout
+Pro não exclui); meio divergente é logado e não marca pago nem envia o
+e-mail de aprovado. O webhook continua sendo a fonte de verdade para
+marcar pago e enviar o e-mail. Na leitura do pedido com token, um Pix
+pendente ou um cartão pendente/em análise/desafio 3D Secure é
 reverificado no Mercado Pago para a página atualizar mesmo sem webhook.
 As colunas novas (`payment_method`, `pix_qr_code`,
-`pix_qr_code_base64`, `pix_ticket_url`, `pix_expires_at`) são criadas
-por migração idempotente no primeiro uso.
+`pix_qr_code_base64`, `pix_ticket_url`, `pix_expires_at`,
+`card_payment_claim_at`) são criadas por migração idempotente no
+primeiro uso.
 
 **Retirada em Campinas:** o checkout oferece "Retirada em Campinas
 (agendar pelo WhatsApp)" com frete R$ 0, validada no servidor como as
@@ -84,8 +109,10 @@ horário são agendados pelo WhatsApp da loja.
 **E-mails automáticos (Resend, desde 25/12/2026):** ao criar o pedido
 (com o pagamento pronto) o cliente recebe "Pedido recebido" com itens,
 total e link pessoal de confirmação — no Pix, com a instrução de pagar
-pelo QR Code/código na confirmação e a validade; no cartão/boleto, com
-o link do Mercado Pago. A linha de desconto nomeia o cupom e a forma
+pelo QR Code/código na confirmação e a validade; no cartão, com a
+instrução de pagar no formulário da própria confirmação (pedido antigo
+com link já gerado recebe o link); no boleto/outros, com o link do
+Mercado Pago. A linha de desconto nomeia o cupom e a forma
 (ex.: "Desconto do cupom APPLEVERSE10 no Pix"). Quando o pagamento é
 verificado como aprovado no servidor — pelo webhook
 `/api/orders/webhook` (notification_url do pagamento/preferência) ou,
@@ -103,7 +130,11 @@ WhatsApp/e-mail da loja informando o código e os dados da compra.
 
 **Segurança:** `vercel.json` envia uma Content-Security-Policy
 compatível com GTM/GA4/Google Ads/Google Avaliações do Consumidor
-(tags só após o aceite de cookies), Mercado Pago, Instagram e WhatsApp.
+(tags só após o aceite de cookies), o SDK/Bricks do Mercado Pago
+(`sdk.mercadopago.com` em `script-src`; `api.mercadopago.com` e
+`*.mercadopago.com.br`/`*.mercadopago.com` em connect/frame/img/form),
+Instagram e WhatsApp. `/pedido/*` segue `noindex` e sem nenhuma tag do
+Google.
 Nenhuma chave de administrador é guardada no navegador (a antiga
 `av-admin-key` é removida do `localStorage` ao carregar).
 
@@ -141,18 +172,22 @@ Em **Settings → Environment Variables**, crie (ambiente **Production**):
 
 | Nome | Valor |
 |---|---|
-| `MERCADO_PAGO_ACCESS_TOKEN` | Access Token de **produção** da sua conta Mercado Pago |
+| `MERCADO_PAGO_ACCESS_TOKEN` | Access Token de **produção** da sua conta Mercado Pago (segredo, só no servidor) |
+| `MERCADO_PAGO_PUBLIC_KEY` | Chave **pública** de produção da mesma aplicação (formulário de cartão no site; não é segredo e não se deriva do Access Token) |
 | `DATABASE_URL` | Preenchida pela integração do Neon (passo 3) |
 | `SITE_URL` | `https://appleverse.com.br` |
 | `RESEND_API_KEY` | Chave de API do Resend (e-mails automáticos de pedido) |
 
-Onde pegar o Access Token de produção: entre no Mercado Pago →
+Onde pegar as credenciais de produção: entre no Mercado Pago →
 **Seu negócio → Configurações → Integrações** (painel de desenvolvedor) →
-sua aplicação de Checkout Pro → **Credenciais de produção** → *Access
-Token*. Confira que é a credencial de produção (a de teste começa com o
-mesmo formato, mas cobra de mentira). **Nunca** cole esse token em código,
-commit, print ou conversa pública — ele equivale à senha da sua conta de
-recebimentos. Se um dia ele vazar, gere outro no painel e troque a variável.
+sua aplicação → **Credenciais de produção** → *Access Token* e *Chave
+pública* (Public Key), da **mesma aplicação**. Confira que são as
+credenciais de produção (as de teste cobram de mentira). **Nunca** cole
+o Access Token em código, commit, print ou conversa pública — ele
+equivale à senha da sua conta de recebimentos. Se um dia ele vazar, gere
+outro no painel e troque a variável. A chave pública pode ir para o
+navegador (o servidor a expõe em `GET /api/store`); sem ela, o cartão
+aparece como temporariamente indisponível no site.
 
 Depois de salvar as variáveis, faça um novo deploy
 (**Deployments → ⋯ → Redeploy**) para elas valerem.
@@ -161,8 +196,9 @@ Depois de salvar as variáveis, faça um novo deploy
 
 Abra o endereço temporário do projeto (`seu-projeto.vercel.app`), monte um
 pedido e finalize: no Pix, a confirmação mostra o QR Code/código
-copia-e-cola; no cartão/boleto, o botão **Pagar no Mercado Pago** abre o
-checkout real. Com a credencial de produção, um
+copia-e-cola; no cartão, o formulário aparece na própria confirmação
+(com as parcelas e o total); no boleto, o botão **Pagar no Mercado
+Pago** abre o checkout real. Com a credencial de produção, um
 pagamento de verdade cai na sua conta — para testar sem dinheiro, troque
 temporariamente a variável pela credencial de **teste** num deploy de
 *Preview*, e volte para a de produção no deploy principal.

@@ -32,6 +32,7 @@ export interface Order {
   createdAt: string;
   /** Method chosen at checkout; null on legacy orders. */
   paymentMethod: PaymentMethod | null;
+  paymentId: string | null;
   paymentStatus: string | null;
   paidAt: string | null;
   pixQrCode: string | null;
@@ -60,6 +61,25 @@ export interface CreateOrderArgs {
     address: string;
     city: string;
   };
+}
+
+export interface CardPaymentArgs {
+  code: string;
+  token?: string;
+  /** Brick token created in the browser; card data never reaches us. */
+  cardToken: string;
+  paymentMethodId: string;
+  issuerId?: string;
+  installments: number;
+  identification?: { type: string; number: string };
+}
+
+export interface CardPaymentResult {
+  status: string;
+  statusDetail: string | null;
+  paymentId: string | null;
+  threeDsInfo: { externalResourceUrl: string; creq: string } | null;
+  order: Order | null;
 }
 
 export interface OrderCredential {
@@ -117,4 +137,17 @@ export const api = {
       body: JSON.stringify(args),
     }),
 
+  /* Mercado Pago PUBLIC key for the Card Payment Brick (null while
+     MERCADO_PAGO_PUBLIC_KEY is not set in Vercel). */
+  getStore: (_args?: Record<string, never>) =>
+    request<{
+      priceOverrides: { productId: string; priceCents: number }[];
+      mercadoPagoPublicKey: string | null;
+    }>("/api/store"),
+
+  payWithCard: (args: CardPaymentArgs) =>
+    request<CardPaymentResult>("/api/orders/card-payment", {
+      method: "POST",
+      body: JSON.stringify(args),
+    }),
 };

@@ -4,7 +4,8 @@
 // records the payment and sends the paid e-mail exactly once. A pending
 // Pix order with a payment id is likewise re-checked against Mercado
 // Pago on every read, so the confirmation page flips to paid by polling
-// even if the webhook never arrives.
+// even if the webhook never arrives. The same re-check applies to a
+// transparent-card payment still pending/in analysis/3DS challenge.
 
 import {
   canAccessOrder,
@@ -32,11 +33,24 @@ export default async function handler(req: Req, res: Res): Promise<void> {
     const paymentId = optStr(body.paymentId, 30);
     if (row && canAccessOrder(row, token)) {
       /* Verify the return's payment id when present; otherwise, for a
-         Pix order still awaiting payment, verify its stored Pix
-         payment so polling sees the approval without the webhook. */
+         Pix order still awaiting payment or a card payment still
+         pending/in analysis, verify the stored payment so polling
+         sees the approval without the webhook. */
+      const cardPending =
+        row.payment_method === "cartao" &&
+        !!row.payment_status &&
+        [
+          "approved",
+          "authorized",
+          "pending",
+          "in_process",
+          "pending_challenge",
+        ].includes(row.payment_status);
       const verifyId =
         paymentId ??
-        (row.payment_method === "pix" && !row.paid_at && row.payment_id
+        (!row.paid_at &&
+        row.payment_id &&
+        (row.payment_method === "pix" || cardPending)
           ? row.payment_id
           : undefined);
       if (verifyId) {

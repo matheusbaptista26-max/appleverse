@@ -190,10 +190,13 @@
             compra.
           </li>
           <li>
-            Dados da compra: produtos, valores, código do pedido e status do
-            pagamento retornado pelo Mercado Pago. Não coletamos dados do seu
-            cartão de crédito — o pagamento acontece no ambiente do Mercado
-            Pago.
+            Dados da compra: produtos, valores, código do pedido, forma de
+            pagamento escolhida e status do pagamento retornado pelo
+            Mercado Pago. Não coletamos nem armazenamos dados do seu cartão
+            de crédito: o formulário de cartão dentro do site é do Mercado
+            Pago, que tokeniza o cartão no seu navegador. O CPF/CNPJ que
+            você informa nesse formulário é enviado ao Mercado Pago para
+            processar o pagamento e não é guardado pela loja.
           </li>
           <li>
             Dados de atendimento: nome, telefone/WhatsApp, e-mail e o conteúdo
@@ -303,12 +306,14 @@
           <li>
             <strong>Resend</strong> — envio dos e-mails automáticos do
             pedido; recebe seu nome, e-mail, itens, valores, código do
-            pedido, o link pessoal de confirmação e o link de pagamento.
+            pedido e o link pessoal de confirmação (e o link de pagamento,
+            no boleto e outros meios).
           </li>
           <li>
             <strong>Mercado Pago</strong> — processamento do pagamento;
-            recebe o valor, a descrição dos itens, o código do pedido e o
-            seu e-mail.
+            recebe o valor, a descrição dos itens, o código do pedido, o
+            seu e-mail e, no cartão, o token do cartão e o CPF/CNPJ
+            informados no formulário dele.
           </li>
           <li>
             <strong>Correios ou transportadora</strong> — entrega do

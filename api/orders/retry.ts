@@ -1,8 +1,10 @@
 // POST /api/orders/retry — regenerates the Mercado Pago payment for an
 // order that does not have a payable one yet (owner of the order =
 // holder of its token): a fresh Pix QR when the old one expired, or a
-// new Checkout Pro link (card-only for card/legacy-discounted orders).
-// Paid orders and still-payable payments are returned untouched.
+// new Checkout Pro link for boleto/others and legacy orders. Card
+// orders pay transparently on the confirmation page, so a ready card
+// order is returned untouched. Paid orders and still-payable payments
+// are also returned untouched.
 
 import {
   RETRY_LIMIT_PER_HOUR,
@@ -44,7 +46,9 @@ export default async function handler(req: Req, res: Res): Promise<void> {
     if (
       row.paid_at ||
       (row.status === "link_pronto" &&
-        (row.init_point || isPixChargePayable(row)))
+        (row.init_point ||
+          isPixChargePayable(row) ||
+          row.payment_method === "cartao"))
     ) {
       res.status(200).json({ order: toOrder(row) });
       return;

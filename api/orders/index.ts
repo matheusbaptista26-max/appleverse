@@ -1,6 +1,7 @@
 // POST /api/orders — validates the cart against the server catalog, saves
-// the order in Postgres and creates its Mercado Pago payment: a direct
-// Pix charge, a card-only Checkout Pro preference or a plain preference,
+// the order in Postgres and prepares its Mercado Pago payment: a direct
+// Pix charge, transparent-card readiness (the Brick on the confirmation
+// page, no preference/init_point) or a plain Checkout Pro preference,
 // per the paymentMethod chosen at checkout (coupon: 10% OFF on Pix, 5%
 // OFF on credit card, no discount on boleto/others; a missing/invalid
 // method is treated as "outros", never discounted by default).
@@ -152,7 +153,8 @@ export default async function handler(req: Req, res: Res): Promise<void> {
 
     const row = await generateCheckoutLink(code);
     /* "Order received" e-mail (once per order, once the payment — Pix
-       QR or Checkout Pro link — exists). Awaited so the serverless
+       QR, card form on the confirmation page, or Checkout Pro link —
+       exists). Awaited so the serverless
        function does not freeze before Resend answers, but it never
        throws into checkout. */
     await notifyOrderCreated(code);

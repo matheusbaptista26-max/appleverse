@@ -140,11 +140,15 @@ function htmlBody(paragraphs: string[], order: EmailOrder): string {
     `<h2 style="font-size:16px;margin:20px 0 8px">Itens do pedido ${esc(order.code)}</h2>`,
     `<ul style="margin:0;padding-left:20px">${items}</ul>`,
     `<div style="margin-top:12px">${totals}</div>`,
-    `<p style="margin-top:20px"><a href="${esc(confirmationLink(order))}" style="color:#7a1f33;font-weight:bold">Ver a confirmação do pedido</a> (link pessoal, não compartilhe)</p>`,
+    `<p style="margin-top:20px"><a href="${esc(confirmationLink(order))}" style="color:#7a1f33;font-weight:bold">${
+      order.paymentMethod === "cartao" && !order.initPoint
+        ? "Pagar com cartão na confirmação do pedido"
+        : "Ver a confirmação do pedido"
+    }</a> (link pessoal, não compartilhe)</p>`,
     order.initPoint
       ? `<p><a href="${esc(order.initPoint)}" style="color:#7a1f33;font-weight:bold">${
           order.paymentMethod === "cartao"
-            ? "Pagar com cartão no Mercado Pago"
+            ? "Pagar com cartão pelo link já gerado"
             : "Pagar no Mercado Pago"
         }</a></p>`
       : "",
@@ -224,7 +228,9 @@ export async function sendOrderCreatedEmail(
     order.paymentMethod === "pix"
       ? `Ele ainda não está pago: para concluir, pague no Pix pelo QR Code ou pelo código copia-e-cola na página de confirmação do pedido (link pessoal abaixo).${pixExpiryText(order)} Assim que o Pix for aprovado, a confirmação do pagamento chega em outro e-mail.`
       : order.paymentMethod === "cartao"
-        ? "Ele ainda não está pago: para concluir, pague com cartão de crédito em até 12x pelo link do Mercado Pago abaixo (condições e juros, se houver, são exibidos no pagamento). Se você já pagou, pode desconsiderar o link — a confirmação do pagamento chega em outro e-mail."
+        ? order.initPoint
+          ? "Ele ainda não está pago: para concluir, pague com cartão de crédito em até 12x pelo link de pagamento já gerado abaixo (condições e juros, se houver, são exibidos no pagamento). Se você já pagou, pode desconsiderar o link — a confirmação do pagamento chega em outro e-mail."
+          : "Ele ainda não está pago: para concluir, pague com cartão de crédito em até 12x no formulário da página de confirmação do pedido (link pessoal abaixo), sem sair do site — o pagamento é processado pelo Mercado Pago e os dados do cartão não passam pela loja. As parcelas, com valor e total incluindo juros se houver, aparecem no formulário antes de confirmar. Se você já pagou, pode desconsiderar — a confirmação do pagamento chega em outro e-mail."
         : "Ele ainda não está pago: para concluir, pague pelo link do Mercado Pago abaixo (boleto e outros meios). Se você já pagou, pode desconsiderar o link — a confirmação do pagamento chega em outro e-mail.";
   const paragraphs = [
     `Olá, ${firstName(order)}! Recebemos seu pedido ${order.code} na AppleVerse.`,
@@ -242,7 +248,7 @@ export async function sendOrderCreatedEmail(
     ...(order.initPoint
       ? [
           order.paymentMethod === "cartao"
-            ? `Link de pagamento com cartão no Mercado Pago: ${order.initPoint}`
+            ? `Link de pagamento com cartão já gerado: ${order.initPoint}`
             : `Link de pagamento no Mercado Pago: ${order.initPoint}`,
           "",
         ]
