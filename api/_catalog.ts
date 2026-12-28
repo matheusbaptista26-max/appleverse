@@ -8,9 +8,8 @@
 // /produto/<id> pages and the Merchant Center feed can never diverge.
 // Changing a price means editing this catalog (all copies), regenerating
 // the static pages/feed and republishing.
-// Prices updated 2026-12-17 (owner-approved: at least R$ 500 margin
-// after the coupon of the time; since 2026-12-28 the coupon is
-// 10% OFF on Pix and 5% OFF on credit card, prices unchanged);
+// Prices updated 2026-12-28 (owner-approved: at least R$ 500 margin
+// after the 10% OFF Pix coupon APPLEVERSE10; 5% OFF on credit card);
 // Apple Watch Ultra 2 49 mm (2024) removed —
 // catalog now has 30 products (11 iPhone, 7 Watch, 12 Mac).
 
@@ -166,36 +165,36 @@ function M(
 }
 
 export const PRODUCTS: Product[] = [
-  P("iphone-18-pro-max-1tb", "iPhone 18 Pro Max 1 TB", 18, "pro", "6,9 pol.", "A20 Pro", "plateau", 15390, 0, "1 TB", ["preto", "azul", "bordo"], "Lançamento"),
-  P("iphone-18-pro-max-512", "iPhone 18 Pro Max 512 GB", 18, "pro", "6,9 pol.", "A20 Pro", "plateau", 12690, 0, "512 GB", ["preto", "branco", "azul", "bordo"], "Lançamento"),
-  P("iphone-18-pro-max-256", "iPhone 18 Pro Max 256 GB", 18, "pro", "6,9 pol.", "A20 Pro", "plateau", 11090, 0, "256 GB", ["preto", "branco", "bordo", "azul"], "Lançamento"),
+  P("iphone-18-pro-max-1tb", "iPhone 18 Pro Max 1 TB", 18, "pro", "6,9 pol.", "A20 Pro", "plateau", 16290, 0, "1 TB", ["preto", "azul", "bordo"], "Lançamento"),
+  P("iphone-18-pro-max-512", "iPhone 18 Pro Max 512 GB", 18, "pro", "6,9 pol.", "A20 Pro", "plateau", 13290, 0, "512 GB", ["preto", "branco", "azul", "bordo"], "Lançamento"),
+  P("iphone-18-pro-max-256", "iPhone 18 Pro Max 256 GB", 18, "pro", "6,9 pol.", "A20 Pro", "plateau", 11190, 0, "256 GB", ["preto", "branco", "bordo", "azul"], "Lançamento"),
   P("iphone-18-pro-512", "iPhone 18 Pro 512 GB", 18, "pro", "6,3 pol.", "A20 Pro", "plateau", 11275, 0, "512 GB", ["branco", "preto", "bordo"], "Lançamento"),
-  P("iphone-18-pro-256", "iPhone 18 Pro 256 GB", 18, "pro", "6,3 pol.", "A20 Pro", "plateau", 10190, 0, "256 GB", ["preto", "azul", "bordo"], "Lançamento"),
-  P("iphone-17-pro-max-512", "iPhone 17 Pro Max 512 GB", 17, "pro", "6,9 pol.", "A19 Pro", "plateau", 11110, 0, "512 GB", ["branco", "azul"]),
+  P("iphone-18-pro-256", "iPhone 18 Pro 256 GB", 18, "pro", "6,3 pol.", "A20 Pro", "plateau", 10290, 0, "256 GB", ["preto", "azul", "bordo"], "Lançamento"),
+  P("iphone-17-pro-max-512", "iPhone 17 Pro Max 512 GB", 17, "pro", "6,9 pol.", "A19 Pro", "plateau", 11290, 0, "512 GB", ["branco", "azul"]),
   P("iphone-17-pro-max-256", "iPhone 17 Pro Max 256 GB", 17, "pro", "6,9 pol.", "A19 Pro", "plateau", 10190, 0, "256 GB", ["laranja", "branco", "azul"]),
   P("iphone-17-pro-256", "iPhone 17 Pro 256 GB", 17, "pro", "6,3 pol.", "A19 Pro", "plateau", 8990, 0, "256 GB", ["laranja", "branco", "azul"]),
-  P("iphone-17-256", "iPhone 17 256 GB", 17, "base", "6,3 pol.", "A19", "dual-v", 6990, 0, "256 GB", ["preto", "branco", "azul"]),
-  P("iphone-16-128", "iPhone 16 128 GB", 16, "base", "6,1 pol.", "A18", "dual-v", 5790, 0, "128 GB", ["rosa", "azul", "verde", "branco", "preto"]),
-  P("iphone-15-128", "iPhone 15 128 GB", 15, "base", "6,1 pol.", "A16 Bionic", "dual-d", 5290, 0, "128 GB", ["preto", "azul"]),
-  W("watch-ultra-2-49-2023", "Apple Watch Ultra 2 49 mm (2023)", "Ultra 2 · 2023", "49 mm", 6090, ["naturalLaranja", "naturalAzul", "naturalBranca"]),
-  W("watch-series-10-46", "Apple Watch Série 10 46 mm", "Série 10", "46 mm", 4390, ["dourado", "starlight", "preto"], "Destaque"),
-  W("watch-series-10-42", "Apple Watch Série 10 42 mm", "Série 10", "42 mm", 4090, ["preto", "rosa", "dourado"], "Destaque"),
-  W("watch-series-9-45", "Apple Watch Série 9 45 mm", "Série 9", "45 mm", 3630, ["starlight", "midnight", "silver", "rosa"]),
-  W("watch-series-9-41", "Apple Watch Série 9 41 mm", "Série 9", "41 mm", 3553, ["midnight", "starlight"]),
-  W("watch-se-44-2gen", "Apple Watch SE 44 mm (2ª geração)", "SE · 2ª geração", "44 mm", 2990, ["black", "starlight"], "Destaque"),
-  W("watch-se-40-2gen", "Apple Watch SE 40 mm (2ª geração)", "SE · 2ª geração", "40 mm", 2890, ["preto", "silver"], "Destaque"),
-  M("macbook-pro-m3-max-16-48-1tb", "MacBook Pro 16\" M3 Max · 48 GB + 1 TB", "Tela de 16 pol.", "Apple M3 Max", "48 GB + 1 TB", 32990, ["silver", "spaceBlack"]),
-  M("macbook-pro-m3-max-16-36-1tb", "MacBook Pro 16\" M3 Max · 36 GB + 1 TB", "Tela de 16 pol.", "Apple M3 Max", "36 GB + 1 TB", 27990, ["silver", "spaceBlack"]),
-  M("macbook-air-m2-15-16-1tb", "MacBook Air 15\" M2 · 16 GB + 1 TB (A2941)", "Tela de 15 pol.", "Apple M2", "16 GB + 1 TB", 14590, ["midnight"]),
-  M("macbook-air-m3-15-16-512", "MacBook Air 15\" M3 · 16 GB + 512 GB", "Tela de 15 pol.", "Apple M3", "16 GB + 512 GB", 12390, ["starlight", "spaceGray", "silver", "midnight"]),
-  M("macbook-air-m3-13-16-512", "MacBook Air 13\" M3 · 16 GB + 512 GB", "Tela de 13 pol.", "Apple M3", "16 GB + 512 GB", 11090, ["starlight", "midnight"]),
-  M("macbook-air-m3-13-8-512", "MacBook Air 13\" M3 · 8 GB + 512 GB", "Tela de 13 pol.", "Apple M3", "8 GB + 512 GB", 10190, ["starlight", "spaceGray"]),
-  M("macbook-air-m3-15-8-256", "MacBook Air 15\" M3 · 8 GB + 256 GB", "Tela de 15 pol.", "Apple M3", "8 GB + 256 GB", 8990, ["starlight", "spaceGray", "silver", "midnight"]),
-  M("macbook-air-m3-13-8-256", "MacBook Air 13\" M3 · 8 GB + 256 GB", "Tela de 13 pol.", "Apple M3", "8 GB + 256 GB", 7990, ["starlight", "spaceGray", "silver", "midnight"]),
-  M("macbook-air-m2-13-8-256", "MacBook Air 13\" M2 · 8 GB + 256 GB (A2681)", "Tela de 13 pol.", "Apple M2", "8 GB + 256 GB", 7590, ["starlight", "spaceGray", "silver"]),
-  M("macbook-air-m1-13-8-256", "MacBook Air 13\" M1 · 8 GB + 256 GB (A2337)", "Tela de 13 pol.", "Apple M1", "8 GB + 256 GB", 6390, ["gray", "gold"]),
-  M("mac-mini-m2-8-512", "Mac mini M2 · 8 GB + 512 GB (A2686)", "Desktop compacto", "Apple M2", "8 GB + 512 GB", 6490, ["silver"]),
-  M("mac-mini-m2-8-256", "Mac mini M2 · 8 GB + 256 GB", "Desktop compacto", "Apple M2", "8 GB + 256 GB", 5690, ["silver"]),
+  P("iphone-17-256", "iPhone 17 256 GB", 17, "base", "6,3 pol.", "A19", "dual-v", 7290, 0, "256 GB", ["preto", "branco", "azul"]),
+  P("iphone-16-128", "iPhone 16 128 GB", 16, "base", "6,1 pol.", "A18", "dual-v", 6190, 0, "128 GB", ["rosa", "azul", "verde", "branco", "preto"]),
+  P("iphone-15-128", "iPhone 15 128 GB", 15, "base", "6,1 pol.", "A16 Bionic", "dual-d", 5590, 0, "128 GB", ["preto", "azul"]),
+  W("watch-ultra-2-49-2023", "Apple Watch Ultra 2 49 mm (2023)", "Ultra 2 · 2023", "49 mm", 6390, ["naturalLaranja", "naturalAzul", "naturalBranca"]),
+  W("watch-series-10-46", "Apple Watch Série 10 46 mm", "Série 10", "46 mm", 4590, ["dourado", "starlight", "preto"], "Destaque"),
+  W("watch-series-10-42", "Apple Watch Série 10 42 mm", "Série 10", "42 mm", 4290, ["preto", "rosa", "dourado"], "Destaque"),
+  W("watch-series-9-45", "Apple Watch Série 9 45 mm", "Série 9", "45 mm", 3890, ["starlight", "midnight", "silver", "rosa"]),
+  W("watch-series-9-41", "Apple Watch Série 9 41 mm", "Série 9", "41 mm", 3690, ["midnight", "starlight"]),
+  W("watch-se-44-2gen", "Apple Watch SE 44 mm (2ª geração)", "SE · 2ª geração", "44 mm", 3190, ["black", "starlight"], "Destaque"),
+  W("watch-se-40-2gen", "Apple Watch SE 40 mm (2ª geração)", "SE · 2ª geração", "40 mm", 3090, ["preto", "silver"], "Destaque"),
+  M("macbook-pro-m3-max-16-48-1tb", "MacBook Pro 16\" M3 Max · 48 GB + 1 TB", "Tela de 16 pol.", "Apple M3 Max", "48 GB + 1 TB", 34490, ["silver", "spaceBlack"]),
+  M("macbook-pro-m3-max-16-36-1tb", "MacBook Pro 16\" M3 Max · 36 GB + 1 TB", "Tela de 16 pol.", "Apple M3 Max", "36 GB + 1 TB", 29490, ["silver", "spaceBlack"]),
+  M("macbook-air-m2-15-16-1tb", "MacBook Air 15\" M2 · 16 GB + 1 TB (A2941)", "Tela de 15 pol.", "Apple M2", "16 GB + 1 TB", 15390, ["midnight"]),
+  M("macbook-air-m3-15-16-512", "MacBook Air 15\" M3 · 16 GB + 512 GB", "Tela de 15 pol.", "Apple M3", "16 GB + 512 GB", 13090, ["starlight", "spaceGray", "silver", "midnight"]),
+  M("macbook-air-m3-13-16-512", "MacBook Air 13\" M3 · 16 GB + 512 GB", "Tela de 13 pol.", "Apple M3", "16 GB + 512 GB", 11690, ["starlight", "midnight"]),
+  M("macbook-air-m3-13-8-512", "MacBook Air 13\" M3 · 8 GB + 512 GB", "Tela de 13 pol.", "Apple M3", "8 GB + 512 GB", 10690, ["starlight", "spaceGray"]),
+  M("macbook-air-m3-15-8-256", "MacBook Air 15\" M3 · 8 GB + 256 GB", "Tela de 15 pol.", "Apple M3", "8 GB + 256 GB", 9490, ["starlight", "spaceGray", "silver", "midnight"]),
+  M("macbook-air-m3-13-8-256", "MacBook Air 13\" M3 · 8 GB + 256 GB", "Tela de 13 pol.", "Apple M3", "8 GB + 256 GB", 8390, ["starlight", "spaceGray", "silver", "midnight"]),
+  M("macbook-air-m2-13-8-256", "MacBook Air 13\" M2 · 8 GB + 256 GB (A2681)", "Tela de 13 pol.", "Apple M2", "8 GB + 256 GB", 7990, ["starlight", "spaceGray", "silver"]),
+  M("macbook-air-m1-13-8-256", "MacBook Air 13\" M1 · 8 GB + 256 GB (A2337)", "Tela de 13 pol.", "Apple M1", "8 GB + 256 GB", 6690, ["gray", "gold"]),
+  M("mac-mini-m2-8-512", "Mac mini M2 · 8 GB + 512 GB (A2686)", "Desktop compacto", "Apple M2", "8 GB + 512 GB", 6690, ["silver"]),
+  M("mac-mini-m2-8-256", "Mac mini M2 · 8 GB + 256 GB", "Desktop compacto", "Apple M2", "8 GB + 256 GB", 5990, ["silver"]),
 ];
 
 export const productById = (id: string): Product | undefined =>
