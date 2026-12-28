@@ -953,12 +953,17 @@ function CardPaymentBlock({
   const [result, setResult] = useState<CardPaymentOutcome | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
   const [brickReady, setBrickReady] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const readyRef = useRef(false);
   const settledRef = useRef(onSettled);
   settledRef.current = onSettled;
 
   useEffect(() => {
     let alive = true;
+    const timer = setTimeout(() => {
+      if (alive) setPublicKey((k) => (k === undefined ? null : k));
+    }, 15000);
     api
       .getStore({})
       .then((data) => {
@@ -969,6 +974,7 @@ function CardPaymentBlock({
       });
     return () => {
       alive = false;
+      clearTimeout(timer);
     };
   }, []);
 
@@ -988,7 +994,15 @@ function CardPaymentBlock({
     let cancelled = false;
     let controller: MpBrickController | null = null;
     setBrickReady(false);
+    setLoadFailed(false);
     readyRef.current = false;
+    document.getElementById(brickContainerId)?.replaceChildren();
+    /* The Brick can fail silently (e.g. a blocked component script):
+       create() neither resolves nor rejects and onError never fires.
+       Never leave an eternal spinner — after 15s show the fallback. */
+    const loadTimer = setTimeout(() => {
+      if (!cancelled && !readyRef.current) setLoadFailed(true);
+    }, 15000);
     void (async () => {
       try {
         const MercadoPago = await loadMercadoPagoSdk();
@@ -1011,7 +1025,11 @@ function CardPaymentBlock({
             callbacks: {
               onReady: () => {
                 readyRef.current = true;
-                if (!cancelled) setBrickReady(true);
+                clearTimeout(loadTimer);
+                if (!cancelled) {
+                  setBrickReady(true);
+                  setLoadFailed(false);
+                }
               },
               onSubmit: async (formData: {
                 token: string;
@@ -1063,30 +1081,23 @@ function CardPaymentBlock({
                 return outcome;
               },
               onError: () => {
-                if (!readyRef.current && !cancelled) {
-                  setErrorMsg(
-                    "Não foi possível carregar o formulário de cartão. Recarregue a página ou fale com a gente no WhatsApp.",
-                  );
-                }
+                if (!readyRef.current && !cancelled) setLoadFailed(true);
               },
             },
           },
         );
         if (cancelled) controller.unmount?.();
       } catch {
-        if (!cancelled) {
-          setErrorMsg(
-            "Não foi possível carregar o formulário de cartão. Recarregue a página ou fale com a gente no WhatsApp.",
-          );
-        }
+        if (!cancelled && !readyRef.current) setLoadFailed(true);
       }
     })();
     return () => {
       cancelled = true;
+      clearTimeout(loadTimer);
       controller?.unmount?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showBrick, publicKey, order.code, order.totalCents, token]);
+  }, [showBrick, publicKey, order.code, order.totalCents, token, attempt]);
 
   /* 3D Secure: render the official Status Screen Brick immediately
      when the issuer asks for the bank challenge. */
@@ -1249,9 +1260,45 @@ function CardPaymentBlock({
         </p>
       )}
 
+      {showBrick && loadFailed && !brickReady && (
+        <div
+          role="alert"
+          className="mt-4 rounded-2xl bg-[#fdf3e7] px-4 py-3 leading-relaxed text-[#8a4b12]"
+        >
+          <p className="font-semibold">
+            O formulário de cartão não carregou.
+          </p>
+          <p className="mt-1">
+            Seu pedido {order.code} continua registrado e aguardando
+            pagamento — nada foi cobrado. Tente carregar o formulário de
+            novo ou fale com a gente no WhatsApp{" "}
+            <a
+              className="font-semibold underline-offset-4 hover:underline"
+              href={WHATSAPP_LINK}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {COMPANY.whatsappDisplay}
+            </a>{" "}
+            para concluir a compra.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setErrorMsg("");
+              setLoadFailed(false);
+              setAttempt((a) => a + 1);
+            }}
+            className="mt-3 inline-flex min-h-11 items-center rounded-full bg-[var(--accent)] px-5 font-semibold text-white"
+          >
+            Tentar de novo
+          </button>
+        </div>
+      )}
+
       {showBrick && (
         <>
-          {!brickReady && !errorMsg && (
+          {!brickReady && !errorMsg && !loadFailed && (
             <p
               role="status"
               className="mt-4 inline-flex items-center gap-2 font-medium text-[var(--dim)]"
