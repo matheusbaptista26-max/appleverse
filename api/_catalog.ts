@@ -9,7 +9,9 @@
 // Changing a price means editing this catalog (all copies), regenerating
 // the static pages/feed and republishing.
 // Prices updated 2026-12-17 (owner-approved: at least R$ 500 margin
-// after the 5% coupon); Apple Watch Ultra 2 49 mm (2024) removed —
+// after the coupon of the time; since 2026-12-28 the coupon is
+// 10% OFF on Pix and 5% OFF on credit card, prices unchanged);
+// Apple Watch Ultra 2 49 mm (2024) removed —
 // catalog now has 30 products (11 iPhone, 7 Watch, 12 Mac).
 
 export interface ColorOpt {
@@ -235,7 +237,60 @@ export function confirmedSpecs(p: Product): Array<[string, string]> {
 }
 
 export const COUPON_CODE = "APPLEVERSE10";
-export const COUPON_RATE = 0.05;
+
+/* Coupon by payment method (owner decision, 2026-12-28): APPLEVERSE10
+   is 10% OFF on Pix and 5% OFF on credit card; boleto, account
+   balance and every other method get NO coupon discount. The customer
+   picks the method before the payment is created and the server
+   recalculates the discount from that choice — the discount is locked
+   into how the payment is built (direct Pix payment, card-only
+   Checkout Pro preference, or plain preference), never applied after
+   the customer picks a method inside Mercado Pago. Catalog prices are
+   unchanged by this rule. */
+export type PaymentMethod = "pix" | "cartao" | "outros";
+export const COUPON_PIX_RATE = 0.1;
+export const COUPON_CARD_RATE = 0.05;
+
+/** Coupon rate for a chosen payment method (0 for boleto/others). */
+export function couponRateFor(method: PaymentMethod): number {
+  if (method === "pix") return COUPON_PIX_RATE;
+  if (method === "cartao") return COUPON_CARD_RATE;
+  return 0;
+}
+
+/**
+ * Normalizes an untrusted payment-method value. Anything that is not
+ * exactly "pix" or "cartao" becomes "outros" (no coupon discount) —
+ * a discount is never granted by default.
+ */
+export function normalizePaymentMethod(value: unknown): PaymentMethod {
+  return value === "pix" || value === "cartao" ? value : "outros";
+}
+
+/** Short pt-BR name of a payment method, for summaries and e-mails. */
+export function paymentMethodLabel(
+  method: PaymentMethod | null | undefined,
+): string {
+  if (method === "pix") return "Pix";
+  if (method === "cartao") return "cartão de crédito";
+  if (method === "outros") return "boleto e outros meios";
+  return "Mercado Pago";
+}
+
+/**
+ * Discount line label naming the coupon and the method it applied to,
+ * e.g. "Cupom APPLEVERSE10 no Pix (10% OFF)". Legacy orders without a
+ * stored method keep the plain coupon label.
+ */
+export function couponDiscountLabel(
+  method: PaymentMethod | null | undefined,
+): string {
+  if (method === "pix") return `Cupom ${COUPON_CODE} no Pix (10% OFF)`;
+  if (method === "cartao")
+    return `Cupom ${COUPON_CODE} no cartão (5% OFF)`;
+  return `Cupom ${COUPON_CODE}`;
+}
+
 /** PAC is free when the discounted subtotal reaches this (BRL). */
 export const FREE_PAC_THRESHOLD = 4999;
 

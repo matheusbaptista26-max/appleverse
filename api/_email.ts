@@ -15,6 +15,8 @@ export interface EmailOrderItem {
   unitCents: number;
 }
 
+export type EmailPaymentMethod = "pix" | "cartao" | "outros";
+
 export interface EmailOrder {
   code: string;
   items: EmailOrderItem[];
@@ -27,6 +29,10 @@ export interface EmailOrder {
   customerEmail: string;
   accessToken: string | null;
   initPoint: string | null;
+  /** Method chosen at checkout; null on legacy orders. */
+  paymentMethod: EmailPaymentMethod | null;
+  /** Pix charge expiry (ISO), for Pix orders. */
+  pixExpiresAt: string | null;
 }
 
 const FROM = "AppleVerse <pedidos@enviar.appleverse.com.br>";
@@ -92,7 +98,15 @@ function itemsText(order: EmailOrder): string[] {
 function totalsText(order: EmailOrder): string[] {
   const lines = [`Subtotal: ${brl(order.subtotalCents)}`];
   if (order.discountCents > 0) {
-    lines.push(`Desconto do cupom: -${brl(order.discountCents)}`);
+    /* The discount line names the coupon and the method it applied
+       to (10% on Pix, 5% on credit card). */
+    const label =
+      order.paymentMethod === "pix"
+        ? "Desconto do cupom APPLEVERSE10 no Pix"
+        : order.paymentMethod === "cartao"
+          ? "Desconto do cupom APPLEVERSE10 no cartão"
+          : "Desconto do cupom APPLEVERSE10";
+    lines.push(`${label}: -${brl(order.discountCents)}`);
   }
   lines.push(
     `Frete: ${order.shippingCents === 0 ? "Grátis" : brl(order.shippingCents)} (${order.shippingLabel})`,
@@ -128,7 +142,11 @@ function htmlBody(paragraphs: string[], order: EmailOrder): string {
     `<div style="margin-top:12px">${totals}</div>`,
     `<p style="margin-top:20px"><a href="${esc(confirmationLink(order))}" style="color:#7a1f33;font-weight:bold">Ver a confirmação do pedido</a> (link pessoal, não compartilhe)</p>`,
     order.initPoint
-      ? `<p><a href="${esc(order.initPoint)}" style="color:#7a1f33;font-weight:bold">Pagar no Mercado Pago</a></p>`
+      ? `<p><a href="${esc(order.initPoint)}" style="color:#7a1f33;font-weight:bold">${
+          order.paymentMethod === "cartao"
+            ? "Pagar com cartão no Mercado Pago"
+            : "Pagar no Mercado Pago"
+        }</a></p>`
       : "",
     `<p>Dúvidas? <a href="${WHATSAPP_LINK}" style="color:#7a1f33">WhatsApp ${WHATSAPP_DISPLAY}</a> ou responda este e-mail. Atendimento das 8h às 18h.</p>`,
     `<hr style="border:none;border-top:1px solid #e5e5ea;margin:24px 0">`,
@@ -183,13 +201,34 @@ function firstName(order: EmailOrder): string {
   return order.customerName.trim().split(/\s+/)[0] ?? "";
 }
 
-/** E-mail sent right after the order and its payment link are created. */
+function pixExpiryText(order: EmailOrder): string {
+  if (!order.pixExpiresAt) return "";
+  const d = new Date(order.pixExpiresAt);
+  if (Number.isNaN(d.getTime())) return "";
+  const when = d.toLocaleString("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  return ` O código Pix vale até ${when} (horário de Brasília); se expirar sem pagamento, abra a confirmação do pedido para gerar um novo QR Code.`;
+}
+
+/** E-mail sent right after the order and its payment are created. */
 export async function sendOrderCreatedEmail(
   order: EmailOrder,
 ): Promise<boolean> {
+  const paymentParagraph =
+    order.paymentMethod === "pix"
+      ? `Ele ainda não está pago: para concluir, pague no Pix pelo QR Code ou pelo código copia-e-cola na página de confirmação do pedido (link pessoal abaixo).${pixExpiryText(order)} Assim que o Pix for aprovado, a confirmação do pagamento chega em outro e-mail.`
+      : order.paymentMethod === "cartao"
+        ? "Ele ainda não está pago: para concluir, pague com cartão de crédito em até 12x pelo link do Mercado Pago abaixo (condições e juros, se houver, são exibidos no pagamento). Se você já pagou, pode desconsiderar o link — a confirmação do pagamento chega em outro e-mail."
+        : "Ele ainda não está pago: para concluir, pague pelo link do Mercado Pago abaixo (boleto e outros meios). Se você já pagou, pode desconsiderar o link — a confirmação do pagamento chega em outro e-mail.";
   const paragraphs = [
     `Olá, ${firstName(order)}! Recebemos seu pedido ${order.code} na AppleVerse.`,
-    "Ele ainda não está pago: para concluir, pague pelo link do Mercado Pago abaixo (Pix, cartão em até 12x ou boleto). Se você já pagou, pode desconsiderar o link — a confirmação do pagamento chega em outro e-mail.",
+    paymentParagraph,
     deliveryText(order, false),
   ];
   const text = [
@@ -201,7 +240,12 @@ export async function sendOrderCreatedEmail(
     ...totalsText(order),
     "",
     ...(order.initPoint
-      ? [`Link de pagamento no Mercado Pago: ${order.initPoint}`, ""]
+      ? [
+          order.paymentMethod === "cartao"
+            ? `Link de pagamento com cartão no Mercado Pago: ${order.initPoint}`
+            : `Link de pagamento no Mercado Pago: ${order.initPoint}`,
+          "",
+        ]
       : []),
     `Confirmação do pedido (link pessoal, não compartilhe): ${confirmationLink(order)}`,
     "",

@@ -10,6 +10,8 @@ export interface OrderItem {
   unitCents: number;
 }
 
+export type PaymentMethod = "pix" | "cartao" | "outros";
+
 export interface Order {
   code: string;
   items: OrderItem[];
@@ -28,6 +30,14 @@ export interface Order {
   initPoint: string | null;
   error: string | null;
   createdAt: string;
+  /** Method chosen at checkout; null on legacy orders. */
+  paymentMethod: PaymentMethod | null;
+  paymentStatus: string | null;
+  paidAt: string | null;
+  pixQrCode: string | null;
+  pixQrCodeBase64: string | null;
+  pixTicketUrl: string | null;
+  pixExpiresAt: string | null;
 }
 
 export interface CreateOrderArgs {
@@ -38,6 +48,9 @@ export interface CreateOrderArgs {
     qty: number;
   }[];
   coupon?: string;
+  /** Chosen before the payment is created; the server recalculates
+      the coupon from it (10% Pix, 5% card, none on boleto/others). */
+  paymentMethod: PaymentMethod;
   shippingOptionId: "pac" | "sedex" | "expresso" | "retirada";
   customer: {
     name: string;

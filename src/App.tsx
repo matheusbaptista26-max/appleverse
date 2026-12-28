@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type CreateOrderArgs, type Order } from "./api";
 import {
   COUPON_CODE,
-  COUPON_RATE,
+  COUPON_PIX_RATE,
   FREE_PAC_THRESHOLD,
   MAX_QTY_PER_ORDER,
   MAX_QTY_PER_PRODUCT,
@@ -10,10 +10,14 @@ import {
   PRODUCTS,
   calcShipping,
   confirmedSpecs,
+  couponDiscountLabel,
+  couponRateFor,
   isPickupShippingLabel,
+  paymentMethodLabel,
   productById,
   qtyLimitError,
   shippingCharge,
+  type PaymentMethod,
   type Product,
   type ShipInfo,
 } from "./catalog";
@@ -562,6 +566,249 @@ function formatCep(v: string): string {
   return d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d;
 }
 
+/* ---------- coupon by payment method ----------
+   APPLEVERSE10 is 10% OFF on Pix and 5% OFF on credit card; boleto,
+   balance and other methods get no coupon discount. The customer
+   picks the method in the bag/checkout BEFORE the payment is created
+   and the server recalculates everything from that choice. */
+const PAYMENT_OPTIONS: Array<{
+  id: PaymentMethod;
+  title: string;
+  detail: string;
+}> = [
+  {
+    id: "pix",
+    title: "Pix",
+    detail: `10% OFF com o cupom ${COUPON_CODE} · QR Code na confirmação do pedido`,
+  },
+  {
+    id: "cartao",
+    title: "Cartão de crédito em até 12x",
+    detail: `5% OFF com o cupom ${COUPON_CODE} · condições e juros, se houver, são exibidos no pagamento`,
+  },
+  {
+    id: "outros",
+    title: "Boleto e outros meios",
+    detail: "O cupom não vale nesta forma de pagamento",
+  },
+];
+
+function PaymentMethodSelector({
+  value,
+  onChange,
+  couponApplied,
+  name,
+}: {
+  value: PaymentMethod;
+  onChange: (method: PaymentMethod) => void;
+  couponApplied: boolean;
+  name: string;
+}) {
+  return (
+    <fieldset className="mt-5">
+      <legend className="font-semibold">Forma de pagamento</legend>
+      <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
+        10% OFF no Pix e 5% OFF no cartão com {COUPON_CODE}. Escolha a
+        forma agora: o desconto e o total são calculados por ela.
+      </p>
+      <div className="mt-2 space-y-2">
+        {PAYMENT_OPTIONS.map((o) => (
+          <label
+            key={o.id}
+            className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-4 py-3 ${
+              value === o.id
+                ? "border-[var(--accent)] bg-[#faf0f2]"
+                : "border-[var(--border)]"
+            }`}
+          >
+            <input
+              type="radio"
+              name={name}
+              aria-label={`Pagar com ${o.title}`}
+              value={o.id}
+              checked={value === o.id}
+              onChange={() => onChange(o.id)}
+              className="h-5 w-5 shrink-0 accent-[var(--accent)]"
+            />
+            <span>
+              <strong>{o.title}</strong>
+              <span className="block text-sm text-[var(--dim)]">
+                {o.detail}
+              </span>
+            </span>
+          </label>
+        ))}
+      </div>
+      {couponApplied && value === "outros" && (
+        <p
+          role="alert"
+          className="mt-2 rounded-xl bg-[#fdf3e7] px-4 py-3 text-sm font-medium leading-relaxed text-[#8a4b12]"
+        >
+          Atenção: o cupom {COUPON_CODE} não vale para boleto e outros
+          meios, então o total está sem desconto. Para aproveitar o
+          cupom, escolha Pix (10% OFF) ou cartão de crédito (5% OFF).
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
+function isOrderPaid(order: Order): boolean {
+  return !!order.paidAt;
+}
+
+function isPixExpired(order: Order): boolean {
+  if (order.paymentMethod !== "pix" || isOrderPaid(order)) return false;
+  if (
+    order.paymentStatus === "cancelled" ||
+    order.paymentStatus === "rejected" ||
+    order.paymentStatus === "expired"
+  ) {
+    return true;
+  }
+  if (order.pixExpiresAt) {
+    const expiry = new Date(order.pixExpiresAt).getTime();
+    if (!Number.isNaN(expiry) && expiry <= Date.now()) return true;
+  }
+  return false;
+}
+
+/** "28/12/2026, 01:29" in the viewer's timezone. */
+function formatDateTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+/**
+ * Direct Pix charge on the confirmation page: QR image, copy-paste
+ * code with copy button, amount and expiry. The page polls the order
+ * until the payment is approved; an expired Pix offers regeneration
+ * instead of showing a dead QR.
+ */
+function PixPaymentBlock({
+  order,
+  onRetry,
+  retryPending,
+}: {
+  order: Order;
+  onRetry: () => void;
+  retryPending: boolean;
+}) {
+  const [copied, setCopied] = useState(false);
+  const expired = isPixExpired(order);
+  const copyCode = async () => {
+    if (!order.pixQrCode) return;
+    try {
+      await navigator.clipboard.writeText(order.pixQrCode);
+      setCopied(true);
+    } catch {
+      /* clipboard blocked: select the code so it can be copied by hand */
+      const el = document.getElementById(`pix-code-${order.code}`);
+      if (el instanceof HTMLTextAreaElement) {
+        el.focus();
+        el.select();
+      }
+    }
+  };
+  if (expired) {
+    return (
+      <>
+        <p className="mt-2 font-medium text-[var(--accent)]" role="alert">
+          O QR Code Pix deste pedido expirou sem pagamento. Gere um novo
+          QR Code para pagar {BRLCents(order.totalCents)} no Pix.
+        </p>
+        <button
+          type="button"
+          className={`${btnPrimary} mt-4 w-full`}
+          disabled={retryPending}
+          onClick={onRetry}
+        >
+          {retryPending ? (
+            <>
+              <SpinnerIcon /> Gerando novo QR Code…
+            </>
+          ) : (
+            "Gerar novo QR Code Pix"
+          )}
+        </button>
+      </>
+    );
+  }
+  return (
+    <div className="mt-3">
+      <p className="leading-relaxed text-[var(--dim)]">
+        Pague <strong className="price-num text-[var(--text)]">{BRLCents(order.totalCents)}</strong>{" "}
+        no Pix pelo QR Code ou pelo código copia-e-cola abaixo, no app do
+        seu banco. Esta página atualiza sozinha quando o pagamento for
+        aprovado.
+      </p>
+      {order.pixQrCodeBase64 && (
+        <img
+          src={`data:image/png;base64,${order.pixQrCodeBase64}`}
+          alt={`QR Code Pix para pagar o pedido ${order.code}`}
+          className="mx-auto mt-4 h-56 w-56 rounded-2xl border border-[var(--border)] bg-white p-2"
+        />
+      )}
+      {order.pixQrCode && (
+        <>
+          <label
+            className="mt-4 block font-semibold"
+            htmlFor={`pix-code-${order.code}`}
+          >
+            Código Pix copia-e-cola
+          </label>
+          <textarea
+            id={`pix-code-${order.code}`}
+            aria-label="Código Pix copia-e-cola"
+            readOnly
+            rows={3}
+            value={order.pixQrCode}
+            onFocus={(e) => e.target.select()}
+            className="mt-1.5 w-full break-all rounded-2xl border border-[#d2d2d7] bg-[#fbfbfd] px-4 py-3 text-sm outline-none focus:border-[var(--accent)]"
+          />
+          <button
+            type="button"
+            className={`${btnPrimary} mt-3 w-full`}
+            onClick={() => void copyCode()}
+            aria-live="polite"
+          >
+            {copied ? "Código Pix copiado!" : "Copiar código Pix"}
+          </button>
+        </>
+      )}
+      {order.pixExpiresAt && (
+        <p className="mt-3 text-sm leading-relaxed text-[var(--dim)]">
+          Este QR Code vale até{" "}
+          <strong className="text-[var(--text)]">
+            {formatDateTime(order.pixExpiresAt)}
+          </strong>
+          . Se expirar sem pagamento, volte a esta página para gerar um
+          novo.
+        </p>
+      )}
+      {order.pixTicketUrl && (
+        <p className="mt-2 text-sm">
+          <a
+            href={order.pixTicketUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="font-medium text-[var(--text)] underline-offset-4 hover:underline"
+          >
+            Abrir o pagamento Pix no Mercado Pago
+          </a>
+        </p>
+      )}
+    </div>
+  );
+}
+
 
 /* ---------- identidade da empresa e páginas institucionais ----------
    Dados oficiais do MEI (aberto em 11/12/2026). A AppleVerse é o nome
@@ -724,7 +971,8 @@ function StoreFooter({ wide = false }: { wide?: boolean }) {
         </p>
         <p className="mt-2">
           Pagamentos processados pelo Mercado Pago (Pix, cartão de crédito
-          ou boleto). © {new Date().getFullYear()} {COMPANY.legalName} ·
+          em até 12x ou boleto) — cupom {COUPON_CODE}: 10% OFF no Pix e 5%
+          OFF no cartão. © {new Date().getFullYear()} {COMPANY.legalName} ·
           CNPJ {COMPANY.cnpj}.
         </p>
       </div>
@@ -855,6 +1103,9 @@ function LegalSections() {
           fiscal. O pagamento é processado pelo Mercado Pago (Pix, cartão de
           crédito em até 12x ou boleto), sem que os dados do seu cartão
           passem por esta loja. As condições do parcelamento no cartão pelo Mercado Pago, incluindo juros se houver, são exibidas no pagamento.
+          Com o cupom {COUPON_CODE}, você tem 10% OFF pagando no Pix e 5%
+          OFF no cartão de crédito; no boleto, no saldo e em outros meios o
+          cupom não vale.
         </p>
         <p>
           <strong className="text-[var(--text)]">
@@ -972,14 +1223,23 @@ function LegalSections() {
           do pedido. Se um produto ficar indisponível após o pagamento,
           avisamos você e devolvemos o valor integral pelo Mercado Pago.
           Cupons de desconto valem nas condições anunciadas na loja e não são
-          cumulativos, salvo indicação em contrário.
+          cumulativos, salvo indicação em contrário. O cupom {COUPON_CODE}{" "}
+          vale 10% OFF sobre o subtotal no pagamento via Pix e 5% OFF no
+          cartão de crédito; ele não vale para boleto, saldo em conta ou
+          outros meios de pagamento.
         </p>
         <h3 className={legalH3}>Pedidos e pagamento</h3>
         <p>
-          Ao finalizar a compra, você recebe um código de pedido e um link de
-          pagamento do Mercado Pago. O pedido é confirmado após a aprovação
-          do pagamento pelo Mercado Pago, que processa Pix, cartão de crédito
-          em até 12x e boleto. As condições do parcelamento no cartão pelo Mercado Pago, incluindo juros se houver, são exibidas no pagamento. Não coletamos nem armazenamos os dados
+          Ao finalizar a compra, você escolhe a forma de pagamento (Pix,
+          cartão de crédito em até 12x, ou boleto e outros meios) e recebe
+          um código de pedido. No Pix, o pagamento é feito pelo QR Code ou
+          código copia-e-cola exibidos na página de confirmação do pedido,
+          com validade informada na própria página; nas demais formas, você
+          recebe um link de pagamento do Mercado Pago. O desconto do cupom{" "}
+          {COUPON_CODE} (10% OFF no Pix e 5% OFF no cartão de crédito) é
+          aplicado conforme a forma escolhida e não vale para boleto, saldo
+          em conta ou outros meios. O pedido é confirmado após a aprovação
+          do pagamento pelo Mercado Pago. As condições do parcelamento no cartão pelo Mercado Pago, incluindo juros se houver, são exibidas no pagamento. Não coletamos nem armazenamos os dados
           do seu cartão.
           Confira os dados de entrega antes de confirmar: endereço incorreto
           ou incompleto pode atrasar ou impedir a entrega.
@@ -1063,8 +1323,9 @@ function LegalSections() {
             compra.
           </li>
           <li>
-            Dados da compra: produtos, valores, código do pedido e status
-            do pagamento retornado pelo Mercado Pago. Não coletamos dados
+            Dados da compra: produtos, valores, código do pedido, forma de
+            pagamento escolhida e status do pagamento retornado pelo
+            Mercado Pago. Não coletamos dados
             do seu cartão de crédito — o pagamento acontece no ambiente do
             Mercado Pago.
           </li>
@@ -1505,8 +1766,18 @@ export function App() {
         if (!alive) return;
         setConfirmationOrder(data.order);
         setConfirmationLoading(false);
-        if (data.order?.status === "aguardando_link") {
-          timer = setTimeout(() => void tick(), 3000);
+        /* Poll while the payment is being built and, for Pix, until
+           it is approved (the server re-checks the Pix payment on
+           each read, so this flips to paid even without the webhook)
+           or the QR expires. */
+        if (
+          data.order &&
+          (data.order.status === "aguardando_link" ||
+            (data.order.paymentMethod === "pix" &&
+              !isOrderPaid(data.order) &&
+              !isPixExpired(data.order)))
+        ) {
+          timer = setTimeout(() => void tick(), 4000);
         }
       } catch {
         if (!alive) return;
@@ -1580,7 +1851,14 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orderCredentials]);
   useEffect(() => {
-    if (!orders.some((o) => o.status === "aguardando_link")) return;
+    if (
+      !orders.some(
+        (o) =>
+          o.status === "aguardando_link" ||
+          (o.paymentMethod === "pix" && !isOrderPaid(o) && !isPixExpired(o)),
+      )
+    )
+      return;
     const t = setInterval(() => void refreshOrders(orderCredentials), 4000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1608,6 +1886,10 @@ export function App() {
   const [couponInput, setCouponInput] = useState("");
   const [coupon, setCoupon] = useState<string | null>(null);
   const [couponMsg, setCouponMsg] = useState("");
+  /* Chosen before the payment is created; Pix is the default. The
+     coupon discount, free-PAC threshold and total all follow it, and
+     the server recalculates from the same choice. */
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("pix");
   const [shipInfo, setShipInfo] = useState<ShipInfo | null>(null);
   const [shipChoiceId, setShipChoiceId] = useState<string>("pac");
   const [cepCalc, setCepCalc] = useState("");
@@ -1662,8 +1944,14 @@ export function App() {
     void refreshOrder(orderCode, orderCredentials);
     const t = setInterval(async () => {
       const o = await refreshOrder(orderCode, orderCredentials);
-      if (!alive || (o && o.status !== "aguardando_link")) clearInterval(t);
-    }, 3000);
+      if (
+        !alive ||
+        (o &&
+          o.status !== "aguardando_link" &&
+          !(o.paymentMethod === "pix" && !isOrderPaid(o) && !isPixExpired(o)))
+      )
+        clearInterval(t);
+    }, 4000);
     return () => {
       alive = false;
       clearInterval(t);
@@ -1733,7 +2021,11 @@ export function App() {
     return p ? unitFor(p, item.storage) : 0;
   };
   const subtotal = cart.reduce((s, i) => s + cartUnit(i) * i.qty, 0);
-  const discount = coupon ? subtotal * COUPON_RATE : 0;
+  /* Coupon by payment method: 10% Pix, 5% card, none on boleto/others
+     (rounded to cents exactly like the server). */
+  const discount = coupon
+    ? Math.round(subtotal * couponRateFor(paymentMethod) * 100) / 100
+    : 0;
   const isPickup = shipChoiceId === "retirada";
   const shipChoice = isPickup
     ? PICKUP_OPTION
@@ -1899,6 +2191,7 @@ export function App() {
       createOrder.mutate({
         items,
         coupon: coupon ?? undefined,
+        paymentMethod,
         shippingOptionId: "retirada",
         customer: { ...form, cep: "", address: "", city: "" },
       });
@@ -1928,6 +2221,7 @@ export function App() {
     createOrder.mutate({
       items,
       coupon: coupon ?? undefined,
+      paymentMethod,
       shippingOptionId: choice.id,
       customer: { ...form, cep: info.cep },
     });
@@ -2070,7 +2364,12 @@ export function App() {
                   foi registrado em{" "}
                   {new Date(order.createdAt).toLocaleString("pt-BR")}. Esta
                   página é a confirmação oficial do seu pedido na AppleVerse
-                  — o pagamento é concluído no Mercado Pago, na seção abaixo.
+                  —{" "}
+                  {isOrderPaid(order)
+                    ? "o pagamento já foi aprovado."
+                    : order.paymentMethod === "pix"
+                      ? "pague pelo QR Code Pix na seção abaixo."
+                      : "o pagamento é concluído no Mercado Pago, na seção abaixo."}{" "}
                   Enviamos a confirmação para o seu e-mail. Guarde também o
                   código e o link do pedido usando os botões mais abaixo
                   nesta página.
@@ -2088,23 +2387,68 @@ export function App() {
                 <h2 className="text-[22px] font-semibold tracking-tight">
                   Pagamento
                 </h2>
-                {order.status === "aguardando_link" && (
+                {isOrderPaid(order) ? (
+                  <div className="mt-3 rounded-2xl bg-[var(--ok)]/10 px-4 py-3">
+                    <p className="inline-flex items-center gap-2 font-semibold text-[var(--ok)]">
+                      <CheckIcon /> Pagamento aprovado
+                    </p>
+                    <p className="mt-1 leading-relaxed text-[var(--dim)]">
+                      Recebemos {BRLCents(order.totalCents)} via{" "}
+                      {paymentMethodLabel(order.paymentMethod)}
+                      {order.paidAt
+                        ? ` em ${formatDateTime(order.paidAt)}`
+                        : ""}
+                      . Obrigado pela compra! O próximo passo é a
+                      preparação do seu produto dentro do prazo abaixo.
+                    </p>
+                  </div>
+                ) : order.status === "aguardando_link" ? (
                   <>
                     <p className="mt-3 inline-flex items-center gap-2 font-medium text-[var(--dim)]">
-                      <SpinnerIcon /> Gerando seu link de pagamento do
-                      Mercado Pago…
+                      <SpinnerIcon />{" "}
+                      {order.paymentMethod === "pix"
+                        ? "Gerando seu QR Code Pix…"
+                        : "Gerando seu link de pagamento do Mercado Pago…"}
                     </p>
                     <p className="mt-2 text-sm leading-relaxed text-[var(--dim)]">
                       Isso leva alguns instantes e esta página atualiza
-                      sozinha. O link também fica salvo em Meus pedidos.
+                      sozinha. O pagamento também fica salvo em Meus
+                      pedidos.
                     </p>
                   </>
-                )}
-                {order.status === "link_pronto" && order.initPoint && (
+                ) : order.status === "link_pronto" &&
+                  order.paymentMethod === "pix" ? (
+                  <PixPaymentBlock
+                    order={order}
+                    onRetry={() => retryConfirmation(order.code)}
+                    retryPending={confirmationRetryPending}
+                  />
+                ) : order.status === "link_pronto" && order.initPoint ? (
                   <>
                     <p className="mt-2 leading-relaxed text-[var(--dim)]">
-                      Seu link está pronto. Pague com Pix, cartão em até 12x
-                      ou boleto, no ambiente seguro do Mercado Pago. As condições do parcelamento no cartão pelo Mercado Pago, incluindo juros se houver, são exibidas no pagamento.
+                      {order.paymentMethod === "cartao" ? (
+                        <>
+                          Seu link está pronto. Pague com cartão de
+                          crédito em até 12x no ambiente seguro do Mercado
+                          Pago. As condições do parcelamento, incluindo
+                          juros se houver, são exibidas no pagamento.
+                        </>
+                      ) : order.paymentMethod === "outros" ? (
+                        <>
+                          Seu link está pronto. Pague com boleto e outros
+                          meios no ambiente seguro do Mercado Pago. O
+                          cupom {COUPON_CODE} não vale nesta forma de
+                          pagamento, por isso o total está sem desconto do
+                          cupom.
+                        </>
+                      ) : (
+                        <>
+                          Seu link está pronto. Pague no ambiente seguro
+                          do Mercado Pago. As condições do parcelamento no
+                          cartão, incluindo juros se houver, são exibidas
+                          no pagamento.
+                        </>
+                      )}
                     </p>
                     <a
                       href={order.initPoint}
@@ -2112,15 +2456,18 @@ export function App() {
                       rel="noreferrer"
                       className={`${btnPrimary} mt-4 w-full text-lg`}
                     >
-                      Pagar {BRLCents(order.totalCents)} no Mercado Pago
+                      {order.paymentMethod === "cartao"
+                        ? `Pagar ${BRLCents(order.totalCents)} com cartão no Mercado Pago`
+                        : `Pagar ${BRLCents(order.totalCents)} no Mercado Pago`}
                     </a>
                   </>
-                )}
-                {order.status === "falhou" && (
+                ) : order.status === "falhou" ? (
                   <>
                     <p className="mt-2 font-medium text-[var(--accent)]" role="alert">
                       {order.error ??
-                        "Não foi possível gerar o link de pagamento."}
+                        (order.paymentMethod === "pix"
+                          ? "Não foi possível gerar o QR Code Pix."
+                          : "Não foi possível gerar o link de pagamento.")}
                     </p>
                     <button
                       type="button"
@@ -2132,12 +2479,14 @@ export function App() {
                         <>
                           <SpinnerIcon /> Tentando de novo…
                         </>
+                      ) : order.paymentMethod === "pix" ? (
+                        "Gerar QR Code Pix novamente"
                       ) : (
                         "Gerar link novamente"
                       )}
                     </button>
                   </>
-                )}
+                ) : null}
               </section>
 
               {/* order summary */}
@@ -2185,7 +2534,7 @@ export function App() {
                   </div>
                   {order.discountCents > 0 && (
                     <div className="flex justify-between text-[var(--ok)]">
-                      <dt>Cupom {COUPON_CODE}</dt>
+                      <dt>{couponDiscountLabel(order.paymentMethod)}</dt>
                       <dd className="price-num">
                         −{BRLCents(order.discountCents)}
                       </dd>
@@ -2259,6 +2608,22 @@ export function App() {
                       </div>
                     </>
                   )}
+                  <div>
+                    <dt className="font-semibold">Forma de pagamento</dt>
+                    <dd className="text-[var(--dim)]">
+                      {order.paymentMethod === "pix"
+                        ? "Pix"
+                        : order.paymentMethod === "cartao"
+                          ? "Cartão de crédito em até 12x"
+                          : order.paymentMethod === "outros"
+                            ? "Boleto e outros meios (sem desconto do cupom)"
+                            : "Mercado Pago"}
+                      {" · "}
+                      {isOrderPaid(order)
+                        ? "pagamento aprovado"
+                        : "aguardando pagamento"}
+                    </dd>
+                  </div>
                   <div>
                     <dt className="font-semibold">E-mail informado</dt>
                     <dd className="text-[var(--dim)]">{order.customerEmail}</dd>
@@ -2336,7 +2701,7 @@ export function App() {
   return (
     <div className="min-h-dvh bg-[var(--bg)] text-[var(--text)]">
       <div className="border-b border-black/5 bg-[#faf0f2] px-4 py-2 text-center text-[13px] font-medium tracking-wide text-[var(--accent)]">
-        Cupom {COUPON_CODE}: <span className="font-semibold">5% OFF</span> · PAC grátis a partir de {BRL(FREE_PAC_THRESHOLD)} ·
+        <span className="font-semibold">10% OFF no Pix e 5% OFF no cartão</span> com {COUPON_CODE} · PAC grátis a partir de {BRL(FREE_PAC_THRESHOLD)} ·
         Pagamento pelo Mercado Pago
       </div>
       <div className="border-b border-black/5 bg-white px-4 py-1.5 text-center text-xs leading-relaxed text-[var(--dim)]">
@@ -2451,8 +2816,13 @@ export function App() {
                   <p className="price-num mt-1 bg-gradient-to-r from-[#7a1f33] to-[#c95f22] bg-clip-text text-4xl font-semibold tracking-tight text-transparent sm:text-5xl">
                     {BRL(priceOf(heroProduct))}
                   </p>
-                  <p className="mt-2 text-[15px] text-[var(--dim)]">
-                    em até 12x no cartão · cupom {COUPON_CODE} com 5% OFF
+                  <p className="price-num mt-2 text-[15px] font-semibold text-[var(--ok)]">
+                    {BRL(priceOf(heroProduct) * (1 - COUPON_PIX_RATE))} no
+                    Pix com o cupom {COUPON_CODE} (10% OFF)
+                  </p>
+                  <p className="mt-1 text-[15px] text-[var(--dim)]">
+                    ou 5% OFF no cartão de crédito em até 12x com o mesmo
+                    cupom
                   </p>
                   <p className="mt-1 text-xs text-[var(--dim)]">
                     Condições e juros, se houver, são exibidos no pagamento pelo Mercado Pago.
@@ -2495,7 +2865,7 @@ export function App() {
               <span className="shrink-0 text-[var(--accent)]">
                 <CardIcon />
               </span>
-              Até 12x no cartão pelo Mercado Pago (condições exibidas no pagamento), Pix ou boleto
+              10% OFF no Pix e 5% OFF no cartão com {COUPON_CODE} · até 12x no cartão pelo Mercado Pago (condições exibidas no pagamento)
             </li>
             <li className="flex items-center gap-2.5">
               <span className="shrink-0 text-[var(--accent)]">
@@ -2547,8 +2917,8 @@ export function App() {
               Destaques
             </h2>
             <p className="mt-2 text-lg text-[var(--dim)]">
-              Os modelos em evidência da loja — com o cupom {COUPON_CODE} você
-              ainda leva 5% OFF no subtotal.
+              Os modelos em evidência da loja — 10% OFF no Pix e 5% OFF no
+              cartão com o cupom {COUPON_CODE}.
             </p>
           </div>
           <button
@@ -2621,6 +2991,10 @@ export function App() {
                   <div className="price-num text-[22px] font-semibold tracking-tight text-[var(--accent2-strong)]">
                     {BRL(price)}
                   </div>
+                  <p className="price-num text-sm font-semibold text-[var(--ok)]">
+                    {BRL(price * (1 - COUPON_PIX_RATE))} no Pix com{" "}
+                    {COUPON_CODE}
+                  </p>
                   <p className="price-num text-sm text-[var(--dim)]">
                     em até 12x no cartão
                     <span className="block text-xs">
@@ -2899,6 +3273,10 @@ export function App() {
                         <div className="price-num text-[22px] font-semibold tracking-tight text-[var(--accent)]">
                           {BRL(price)}
                         </div>
+                        <p className="price-num text-sm font-semibold text-[var(--ok)]">
+                          {BRL(price * (1 - COUPON_PIX_RATE))} no Pix com{" "}
+                          {COUPON_CODE}
+                        </p>
                         <p className="price-num text-sm text-[var(--dim)]">
                           em até 12x no cartão
                           <span className="block text-xs">
@@ -3069,8 +3447,8 @@ export function App() {
         ) : orders.length === 0 ? (
           <p className="mt-3 text-[var(--dim)]">
             Nenhum pedido neste navegador ainda. Quando você finalizar uma
-            compra, o pedido e o link de pagamento do Mercado Pago aparecem
-            aqui.
+            compra, o pedido e o pagamento (QR Code Pix ou link do Mercado
+            Pago) aparecem aqui.
           </p>
         ) : (
           <ul className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -3103,31 +3481,66 @@ export function App() {
                     .
                   </p>
                 )}
+                <p className="mt-1 text-sm text-[var(--dim)]">
+                  {o.paymentMethod === "pix"
+                    ? "Pagamento no Pix"
+                    : o.paymentMethod === "cartao"
+                      ? "Pagamento no cartão de crédito em até 12x"
+                      : o.paymentMethod === "outros"
+                        ? "Pagamento no boleto e outros meios (sem desconto do cupom)"
+                        : "Pagamento pelo Mercado Pago"}
+                  {o.discountCents > 0 &&
+                    ` · ${couponDiscountLabel(o.paymentMethod)}: −${BRLCents(o.discountCents)}`}
+                </p>
                 <p className="price-num mt-2 text-lg font-semibold">
                   {BRLCents(o.totalCents)}
                 </p>
                 <p className="text-xs text-[var(--dim)]">
                   {new Date(o.createdAt).toLocaleString("pt-BR")}
                 </p>
-                {o.status === "link_pronto" && o.initPoint && (
-                  <a
-                    href={o.initPoint}
-                    target="_blank"
-                    rel="noreferrer"
-                    className={`${btnPrimary} mt-3 w-full`}
-                  >
-                    Pagar no Mercado Pago
-                  </a>
-                )}
+                {!isOrderPaid(o) &&
+                  o.status === "link_pronto" &&
+                  o.paymentMethod === "pix" && (
+                    <button
+                      type="button"
+                      className={`${btnPrimary} mt-3 w-full`}
+                      onClick={() => goToConfirmation(o.code)}
+                    >
+                      {isPixExpired(o)
+                        ? "Gerar novo QR Code Pix"
+                        : "Pagar no Pix"}
+                    </button>
+                  )}
+                {!isOrderPaid(o) &&
+                  o.status === "link_pronto" &&
+                  o.paymentMethod !== "pix" &&
+                  o.initPoint && (
+                    <a
+                      href={o.initPoint}
+                      target="_blank"
+                      rel="noreferrer"
+                      className={`${btnPrimary} mt-3 w-full`}
+                    >
+                      {o.paymentMethod === "cartao"
+                        ? "Pagar com cartão no Mercado Pago"
+                        : "Pagar no Mercado Pago"}
+                    </a>
+                  )}
                 {o.status === "aguardando_link" && (
                   <p className="mt-3 inline-flex items-center gap-2 text-sm font-medium text-[var(--dim)]">
-                    <SpinnerIcon /> Gerando link de pagamento…
+                    <SpinnerIcon />{" "}
+                    {o.paymentMethod === "pix"
+                      ? "Gerando QR Code Pix…"
+                      : "Gerando link de pagamento…"}
                   </p>
                 )}
-                {o.status === "falhou" && (
+                {o.status === "falhou" && !isOrderPaid(o) && (
                   <div className="mt-3">
                     <p className="text-sm font-medium text-[var(--accent)]">
-                      {o.error ?? "Não foi possível gerar o link de pagamento."}
+                      {o.error ??
+                        (o.paymentMethod === "pix"
+                          ? "Não foi possível gerar o QR Code Pix."
+                          : "Não foi possível gerar o link de pagamento.")}
                     </p>
                     <button
                       type="button"
@@ -3135,7 +3548,9 @@ export function App() {
                       disabled={retryCheckout.isPending}
                       onClick={() => retryCheckout.mutate(o.code)}
                     >
-                      Gerar link novamente
+                      {o.paymentMethod === "pix"
+                        ? "Gerar QR Code Pix novamente"
+                        : "Gerar link novamente"}
                     </button>
                   </div>
                 )}
@@ -3167,11 +3582,11 @@ export function App() {
         <h2 className="text-3xl font-semibold tracking-tight">Perguntas frequentes</h2>
         <div className="mt-4 divide-y divide-[var(--border)] av-card px-6 sm:px-8">
           {[
-            ["Como funciona o pagamento?", "Ao finalizar o pedido, geramos um link de pagamento do Mercado Pago. Lá você paga com Pix, cartão de crédito em até 12x ou boleto, sem informar dados do cartão nesta loja. As condições do parcelamento no cartão pelo Mercado Pago, incluindo juros se houver, são exibidas no pagamento."],
+            ["Como funciona o pagamento?", "Na sacola ou no fechamento da compra, você escolhe a forma de pagamento: Pix (QR Code e código copia-e-cola na página de confirmação do pedido), cartão de crédito em até 12x ou boleto e outros meios (link do Mercado Pago). Nenhum dado de cartão passa por esta loja. As condições do parcelamento no cartão pelo Mercado Pago, incluindo juros se houver, são exibidas no pagamento."],
             ["Qual o prazo de entrega?", "O prazo total é de 7 a 10 dias úteis, contado da confirmação do pagamento e já incluindo até 3 dias úteis de compra/preparação do produto mais o transporte. A estimativa exata depende do seu CEP e da opção escolhida (PAC, SEDEX ou Expresso na Grande São Paulo) — use a calculadora de entrega acima para ver prazos e valores."],
             ["Vocês têm retirada?", "Sim: escolha \"Retirada em Campinas (agendar pelo WhatsApp)\" no fechamento da compra, com frete R$ 0 e sem informar endereço de entrega. Depois que o pagamento for aprovado, agendamos qualquer dia e horário com você pelo WhatsApp (19) 3195-1955. O horário de atendimento (8h às 18h) vale para os canais de contato, não para a retirada agendada."],
             ["O iPhone é novo? Tem garantia?", "Sim: novo, lacrado, com nota fiscal, garantia legal de 90 dias (CDC) e garantia Apple de 1 ano. Você tem 7 dias corridos do recebimento para desistir da compra, sem precisar justificar (CDC) — veja a Política de troca e devolução no rodapé."],
-            ["O cupom APPLEVERSE10 vale para tudo?", "Vale para todo o catálogo: 5% OFF sobre o subtotal. Para usar, digite APPLEVERSE10 no campo de cupom e aplique antes de finalizar o pedido."],
+            ["O cupom APPLEVERSE10 vale para tudo?", "Vale para todo o catálogo, conforme a forma de pagamento escolhida: 10% OFF sobre o subtotal no Pix e 5% OFF no cartão de crédito. No boleto, no saldo em conta e em outros meios o cupom não vale. Para usar, digite APPLEVERSE10 no campo de cupom da sacola, aplique e escolha Pix ou cartão antes de finalizar o pedido."],
           ].map(([q, a]) => (
             <details key={q} className="py-5">
               <summary className="cursor-pointer font-semibold">{q}</summary>
@@ -3185,7 +3600,7 @@ export function App() {
       <section className="mx-auto grid max-w-6xl grid-cols-1 gap-4 px-4 pt-16 sm:grid-cols-2 sm:px-6 lg:grid-cols-4" aria-label="Vantagens da loja">
         {[
           { icon: <TruckIcon />, title: "Entrega para todo o Brasil", text: `Entrega em 7 a 10 dias úteis após a confirmação do pagamento. PAC grátis em compras a partir de ${BRL(FREE_PAC_THRESHOLD)}, com retirada em Campinas/SP mediante agendamento pelo WhatsApp, em qualquer dia e horário combinados.` },
-          { icon: <CardIcon />, title: "Até 12x no cartão", text: "Parcele no cartão em até 12 vezes pelo Mercado Pago ou pague no Pix e no boleto. As condições do parcelamento no cartão pelo Mercado Pago, incluindo juros se houver, são exibidas no pagamento." },
+          { icon: <CardIcon />, title: "10% OFF no Pix, 5% no cartão", text: `Com o cupom ${COUPON_CODE}: 10% OFF no Pix e 5% OFF no cartão de crédito em até 12x pelo Mercado Pago. No boleto e outros meios o cupom não vale. As condições do parcelamento no cartão, incluindo juros se houver, são exibidas no pagamento.` },
           { icon: <RefreshIcon />, title: "Troca e devolução", text: "7 dias corridos do recebimento para desistir da compra, conforme a política de trocas e devoluções." },
           { icon: <ShieldIcon />, title: "Compra segura", text: "Produtos lacrados, com nota fiscal, garantia legal de 90 dias e garantia Apple de 1 ano; pagamento pelo Mercado Pago." },
         ].map((b) => (
@@ -3302,7 +3717,9 @@ export function App() {
                       const v = couponInput.trim().toUpperCase();
                       if (v === COUPON_CODE) {
                         setCoupon(v);
-                        setCouponMsg("Cupom aplicado: 5% de desconto.");
+                        setCouponMsg(
+                          "Cupom aplicado: 10% OFF no Pix e 5% OFF no cartão. No boleto e outros meios o cupom não vale — escolha a forma de pagamento abaixo.",
+                        );
                       } else {
                         setCoupon(null);
                         setCouponMsg(`Cupom inválido. Experimente ${COUPON_CODE}.`);
@@ -3319,6 +3736,13 @@ export function App() {
                     <button type="submit" className={btnSoft}>Aplicar</button>
                   </form>
                   {couponMsg && <p className="mt-2 text-sm font-medium">{couponMsg}</p>}
+
+                  <PaymentMethodSelector
+                    value={paymentMethod}
+                    onChange={setPaymentMethod}
+                    couponApplied={!!coupon}
+                    name="payment-bag"
+                  />
 
                   <form
                     className="mt-5"
@@ -3410,7 +3834,13 @@ export function App() {
                   <div className="flex justify-between"><dt>Subtotal</dt><dd className="price-num">{BRL(subtotal)}</dd></div>
                   {discount > 0 && (
                     <div className="flex justify-between text-[var(--ok)]">
-                      <dt>Cupom {COUPON_CODE}</dt><dd className="price-num">−{BRL(discount)}</dd>
+                      <dt>{couponDiscountLabel(paymentMethod)}</dt><dd className="price-num">−{BRL(discount)}</dd>
+                    </div>
+                  )}
+                  {coupon && paymentMethod === "outros" && (
+                    <div className="flex justify-between text-[#8a4b12]">
+                      <dt>Cupom {COUPON_CODE} (não vale nesta forma)</dt>
+                      <dd className="price-num">{BRL(0)}</dd>
                     </div>
                   )}
                   <div className="flex justify-between">
@@ -3422,13 +3852,18 @@ export function App() {
                   </div>
                 </dl>
                 <p className="mt-1 text-xs leading-relaxed text-[var(--dim)]">
-                  Pagamento em até 12x no cartão pelo Mercado Pago; condições e juros, se houver, são exibidos no pagamento.
+                  {paymentMethod === "pix"
+                    ? "Pagamento no Pix pelo Mercado Pago: o QR Code aparece na confirmação do pedido."
+                    : paymentMethod === "cartao"
+                      ? "Pagamento em até 12x no cartão pelo Mercado Pago; condições e juros, se houver, são exibidos no pagamento."
+                      : "Pagamento pelo Mercado Pago no boleto e outros meios, sem desconto do cupom."}
                 </p>
                 <button type="button" className={`${btnPrimary} mt-4 w-full`} onClick={() => openCheckout()}>
                   Finalizar compra
                 </button>
                 <p className="mt-2 text-center text-xs text-[var(--dim)]">
-                  Pagamento pelo Mercado Pago: Pix, cartão em até 12x ou boleto.
+                  10% OFF no Pix e 5% OFF no cartão com {COUPON_CODE} ·
+                  pagamento pelo Mercado Pago.
                 </p>
               </div>
             )}
@@ -3536,8 +3971,14 @@ export function App() {
                       {unit > 0 ? (
                         <>
                           <div className="price-num text-[28px] font-semibold tracking-tight text-[var(--accent)]">{BRL(unit)}</div>
+                          <p className="price-num text-[15px] font-semibold text-[var(--ok)]">
+                            {BRL(unit * (1 - COUPON_PIX_RATE))} no Pix com o
+                            cupom {COUPON_CODE} (10% OFF)
+                          </p>
                           <p className="price-num text-sm text-[var(--dim)]">
-                            em até 12x no cartão · Pix e boleto no Mercado Pago
+                            ou {BRL(unit * 0.95)} no cartão com o cupom (5%
+                            OFF), em até 12x · boleto e outros meios sem
+                            desconto do cupom
                             <span className="block text-xs">
                               Condições e juros, se houver, são exibidos no pagamento pelo Mercado Pago.
                             </span>
@@ -3897,11 +4338,24 @@ export function App() {
                     </>
                   )}
 
+                  <PaymentMethodSelector
+                    value={paymentMethod}
+                    onChange={setPaymentMethod}
+                    couponApplied={!!coupon}
+                    name="payment-checkout"
+                  />
+
                   <dl className="space-y-1.5 rounded-xl bg-[var(--surface2)] px-4 py-3">
                     <div className="flex justify-between"><dt>Subtotal</dt><dd className="price-num">{BRL(subtotal)}</dd></div>
                     {discount > 0 && (
                       <div className="flex justify-between text-[var(--ok)]">
-                        <dt>Cupom {COUPON_CODE}</dt><dd className="price-num">−{BRL(discount)}</dd>
+                        <dt>{couponDiscountLabel(paymentMethod)}</dt><dd className="price-num">−{BRL(discount)}</dd>
+                      </div>
+                    )}
+                    {coupon && paymentMethod === "outros" && (
+                      <div className="flex justify-between text-[#8a4b12]">
+                        <dt>Cupom {COUPON_CODE} (não vale nesta forma)</dt>
+                        <dd className="price-num">{BRL(0)}</dd>
                       </div>
                     )}
                     <div className="flex justify-between">
@@ -3923,6 +4377,10 @@ export function App() {
                   >
                     {createOrder.isPending ? (
                       <><SpinnerIcon /> Criando pedido…</>
+                    ) : paymentMethod === "pix" ? (
+                      "Confirmar e gerar QR Code Pix"
+                    ) : paymentMethod === "cartao" ? (
+                      "Confirmar e gerar pagamento com cartão"
                     ) : (
                       "Confirmar e gerar pagamento no Mercado Pago"
                     )}
@@ -3953,8 +4411,27 @@ export function App() {
                     {COMPANY.email}
                   </p>
                   <p className="text-center text-xs leading-relaxed text-[var(--dim)]">
-                    Você paga no ambiente do Mercado Pago, com Pix, cartão em até
-                    12x ou boleto. As condições do parcelamento no cartão pelo Mercado Pago, incluindo juros se houver, são exibidas no pagamento. Nenhum dado de cartão passa por esta loja.
+                    {paymentMethod === "pix" ? (
+                      <>
+                        Você paga no Pix pelo QR Code ou código copia-e-cola
+                        na página de confirmação do pedido, processado pelo
+                        Mercado Pago.
+                      </>
+                    ) : paymentMethod === "cartao" ? (
+                      <>
+                        Você paga com cartão de crédito em até 12x no
+                        ambiente do Mercado Pago. As condições do
+                        parcelamento, incluindo juros se houver, são
+                        exibidas no pagamento. Nenhum dado de cartão passa
+                        por esta loja.
+                      </>
+                    ) : (
+                      <>
+                        Você paga no ambiente do Mercado Pago, com boleto e
+                        outros meios. O cupom {COUPON_CODE} não vale nesta
+                        forma de pagamento.
+                      </>
+                    )}
                   </p>
                 </form>
               </>
@@ -3971,16 +4448,34 @@ export function App() {
                 {(!currentOrder || currentOrder.status === "aguardando_link") && (
                   <>
                     <p className="mt-6 inline-flex items-center gap-2 font-medium text-[var(--dim)]">
-                      <SpinnerIcon /> Gerando seu link de pagamento do Mercado Pago…
+                      <SpinnerIcon />{" "}
+                      {currentOrder?.paymentMethod === "pix"
+                        ? "Gerando seu QR Code Pix…"
+                        : "Gerando seu link de pagamento do Mercado Pago…"}
                     </p>
                     <p className="mx-auto mt-3 max-w-sm text-sm leading-relaxed text-[var(--dim)]">
                       Isso leva alguns instantes. Você pode fechar esta janela: o
-                      link fica salvo em <strong>Meus pedidos</strong> assim que
+                      pagamento fica salvo em <strong>Meus pedidos</strong> assim que
                       estiver pronto.
                     </p>
                   </>
                 )}
-                {currentOrder?.status === "link_pronto" && currentOrder.initPoint && (
+                {currentOrder?.status === "link_pronto" &&
+                  currentOrder.paymentMethod === "pix" && (
+                    <>
+                      <p className="mx-auto mt-4 inline-flex items-center gap-2 font-semibold text-[var(--ok)]">
+                        <CheckIcon /> QR Code Pix pronto
+                      </p>
+                      <p className="mx-auto mt-3 max-w-sm text-sm leading-relaxed text-[var(--dim)]">
+                        Abra a página de confirmação do pedido para pagar
+                        pelo QR Code ou código copia-e-cola. O pagamento
+                        também fica em Meus pedidos.
+                      </p>
+                    </>
+                  )}
+                {currentOrder?.status === "link_pronto" &&
+                  currentOrder.paymentMethod !== "pix" &&
+                  currentOrder.initPoint && (
                   <>
                     <p className="mx-auto mt-4 inline-flex items-center gap-2 font-semibold text-[var(--ok)]">
                       <CheckIcon /> Link de pagamento pronto
@@ -3991,11 +4486,16 @@ export function App() {
                       rel="noreferrer"
                       className={`${btnPrimary} mt-5 w-full text-lg`}
                     >
-                      Pagar no Mercado Pago
+                      {currentOrder.paymentMethod === "cartao"
+                        ? "Pagar com cartão no Mercado Pago"
+                        : "Pagar no Mercado Pago"}
                     </a>
                     <p className="mx-auto mt-3 max-w-sm text-sm leading-relaxed text-[var(--dim)]">
-                      Pague com Pix, cartão em até 12x ou boleto. As condições do parcelamento no cartão pelo Mercado Pago, incluindo juros se houver, são exibidas no pagamento. O link
-                      também fica em Meus pedidos, caso precise voltar depois.
+                      {currentOrder.paymentMethod === "cartao"
+                        ? "Pague com cartão de crédito em até 12x. As condições do parcelamento, incluindo juros se houver, são exibidas no pagamento."
+                        : "Pague com boleto e outros meios no Mercado Pago."}{" "}
+                      O link também fica em Meus pedidos, caso precise
+                      voltar depois.
                     </p>
                   </>
                 )}
@@ -4003,7 +4503,9 @@ export function App() {
                   <>
                     <p className="mx-auto mt-4 max-w-sm font-medium text-[var(--accent)]" role="alert">
                       {currentOrder.error ??
-                        "Não foi possível gerar o link de pagamento."}
+                        (currentOrder.paymentMethod === "pix"
+                          ? "Não foi possível gerar o QR Code Pix."
+                          : "Não foi possível gerar o link de pagamento.")}
                     </p>
                     <button
                       type="button"
@@ -4013,6 +4515,8 @@ export function App() {
                     >
                       {retryCheckout.isPending ? (
                         <><SpinnerIcon /> Tentando de novo…</>
+                      ) : currentOrder.paymentMethod === "pix" ? (
+                        "Gerar QR Code Pix novamente"
                       ) : (
                         "Gerar link novamente"
                       )}
@@ -4116,11 +4620,36 @@ function SaveConfirmation({
       .map((i) => `${i.qty}x ${i.name} ${i.storage} ${i.color}`)
       .join("; "),
     `Total: ${BRLCents(order.totalCents)}`,
+    `Forma de pagamento: ${
+      order.paymentMethod === "pix"
+        ? "Pix"
+        : order.paymentMethod === "cartao"
+          ? "cartão de crédito em até 12x"
+          : order.paymentMethod === "outros"
+            ? "boleto e outros meios (sem desconto do cupom)"
+            : "Mercado Pago"
+    }`,
+    ...(order.discountCents > 0
+      ? [
+          `${couponDiscountLabel(order.paymentMethod)}: −${BRLCents(order.discountCents)}`,
+        ]
+      : []),
     order.shippingLabel,
   ];
-  const paymentLine = order.initPoint
-    ? [`Link de pagamento no Mercado Pago: ${order.initPoint}`]
-    : [];
+  const paymentLine =
+    order.paymentMethod === "pix"
+      ? isOrderPaid(order)
+        ? ["Pagamento Pix aprovado."]
+        : [
+            "Pagamento no Pix: abra a confirmação do pedido para ver o QR Code e o código copia-e-cola.",
+          ]
+      : order.initPoint
+        ? [
+            order.paymentMethod === "cartao"
+              ? `Link de pagamento com cartão no Mercado Pago: ${order.initPoint}`
+              : `Link de pagamento no Mercado Pago: ${order.initPoint}`,
+          ]
+        : [];
   /* The tokenized link stays in the customer's own e-mail/browser: the
      WhatsApp share URL would carry the access token in its query string
      (logs/referrers, forwarding), so WhatsApp gets only the tokenless
@@ -4183,7 +4712,7 @@ function SaveConfirmation({
       </h2>
       <p className="mt-2 leading-relaxed text-[var(--dim)]">
         Enviamos a confirmação para o seu e-mail. Para não perder o acesso
-        ao pedido e ao link de pagamento, envie também o código{" "}
+        ao pedido e ao pagamento, envie também o código{" "}
         <strong className="text-[var(--text)]">{order.code}</strong> e o link
         pessoal desta página para o seu WhatsApp ou e-mail — assim você
         reabre a confirmação mesmo trocando de aparelho. Não compartilhe
@@ -4216,23 +4745,36 @@ function SaveConfirmation({
 }
 
 function OrderStatus({ order }: { order: Order }) {
+  if (isOrderPaid(order)) {
+    return (
+      <span className="rounded-full bg-[var(--ok)]/15 px-3 py-1 text-xs font-semibold text-[var(--ok)]">
+        Pagamento aprovado
+      </span>
+    );
+  }
   if (order.status === "link_pronto") {
     return (
       <span className="rounded-full bg-[var(--ok)]/15 px-3 py-1 text-xs font-semibold text-[var(--ok)]">
-        Aguardando pagamento
+        {order.paymentMethod === "pix"
+          ? isPixExpired(order)
+            ? "QR Code Pix expirado"
+            : "Aguardando pagamento Pix"
+          : "Aguardando pagamento"}
       </span>
     );
   }
   if (order.status === "falhou") {
     return (
       <span className="rounded-full bg-[var(--accent)]/15 px-3 py-1 text-xs font-semibold text-[var(--accent)]">
-        Link não gerado
+        {order.paymentMethod === "pix"
+          ? "QR Code não gerado"
+          : "Link não gerado"}
       </span>
     );
   }
   return (
     <span className="rounded-full bg-[var(--accent2)]/15 px-3 py-1 text-xs font-semibold text-[#a84a1a]">
-      Gerando link…
+      {order.paymentMethod === "pix" ? "Gerando QR Code Pix…" : "Gerando link…"}
     </span>
   );
 }

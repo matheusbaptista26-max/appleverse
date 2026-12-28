@@ -1,11 +1,19 @@
 // Shared server helpers for the Vercel functions: Postgres access (Neon),
-// order (de)serialization, access control and the Mercado Pago Checkout Pro
-// preference call. The Access Token is read ONLY from the MERCADO_PAGO_ACCESS_TOKEN
-// environment variable (set in the Vercel dashboard) — it never ships in code.
+// order (de)serialization, access control and the Mercado Pago payment
+// calls. The coupon depends on the payment method chosen BEFORE the
+// payment is created (2026-12-28): APPLEVERSE10 is 10% OFF on Pix and
+// 5% OFF on credit card, with no discount on boleto/balance/others.
+// Each path locks the discount into how the payment is built: Pix is a
+// direct /v1/payments Pix charge (Checkout Pro cannot exclude the
+// account balance, which would leak the 10%), card is a Checkout Pro
+// preference excluding every non-card type, and boleto/others is a
+// plain preference at full price. The Access Token is read ONLY from
+// the MERCADO_PAGO_ACCESS_TOKEN environment variable (set in the
+// Vercel dashboard) — it never ships in code.
 
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
-import { COUPON_CODE, COUPON_RATE, PICKUP_OPTION, PICKUP_SHIPPING_LABEL, calcShipping, estimatedDeliveryDate, productById, shippingCharge } from "./_catalog.js";
+import { COUPON_CODE, PICKUP_OPTION, PICKUP_SHIPPING_LABEL, calcShipping, consolidateQtyLines, couponRateFor, estimatedDeliveryDate, normalizePaymentMethod, productById, qtyLimitError, shippingCharge, type PaymentMethod } from "./_catalog.js";
 import { sendOrderCreatedEmail, sendOrderPaidEmail, type EmailOrder } from "./_email.js";
 
 export interface OrderItem {
@@ -44,6 +52,14 @@ export interface OrderRow {
   payment_id: string | null;
   payment_status: string | null;
   paid_at: string | null;
+  /* Payment method chosen at checkout ("pix" | "cartao" | "outros");
+     null on orders created before 2026-12-28. The pix_* fields hold
+     the direct Pix charge shown on the confirmation page. */
+  payment_method: string | null;
+  pix_qr_code: string | null;
+  pix_qr_code_base64: string | null;
+  pix_ticket_url: string | null;
+  pix_expires_at: string | null;
 }
 
 export interface Order {
@@ -64,6 +80,14 @@ export interface Order {
   initPoint: string | null;
   error: string | null;
   createdAt: string;
+  /** Method chosen at checkout; null on legacy orders. */
+  paymentMethod: PaymentMethod | null;
+  paymentStatus: string | null;
+  paidAt: string | null;
+  pixQrCode: string | null;
+  pixQrCodeBase64: string | null;
+  pixTicketUrl: string | null;
+  pixExpiresAt: string | null;
 }
 
 type Sql = NeonQueryFunction<false, false>;
@@ -122,6 +146,18 @@ export function ensureSchema(): Promise<void> {
           ADD COLUMN IF NOT EXISTS payment_id TEXT,
           ADD COLUMN IF NOT EXISTS payment_status TEXT,
           ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ`;
+      /* Coupon by payment method (2026-12-28): the method chosen at
+         checkout plus the direct Pix charge data (QR code copy-paste,
+         QR image, ticket URL and expiry) shown on the confirmation
+         page. Added idempotently; legacy orders keep NULLs and keep
+         working through the plain/card preference retry paths. */
+      await sql`
+        ALTER TABLE orders
+          ADD COLUMN IF NOT EXISTS payment_method TEXT,
+          ADD COLUMN IF NOT EXISTS pix_qr_code TEXT,
+          ADD COLUMN IF NOT EXISTS pix_qr_code_base64 TEXT,
+          ADD COLUMN IF NOT EXISTS pix_ticket_url TEXT,
+          ADD COLUMN IF NOT EXISTS pix_expires_at TIMESTAMPTZ`;
       /* price_overrides is legacy and disabled (2026-12-24, audit M4):
          the catalog is the only price source, so the table is no longer
          created or read. If it exists from before, its rows are ignored. */
@@ -175,6 +211,20 @@ export function toOrder(row: OrderRow): Order {
     initPoint: row.init_point,
     error: row.error,
     createdAt: new Date(row.created_at).toISOString(),
+    paymentMethod:
+      row.payment_method === "pix" ||
+      row.payment_method === "cartao" ||
+      row.payment_method === "outros"
+        ? row.payment_method
+        : null,
+    paymentStatus: row.payment_status,
+    paidAt: row.paid_at ? new Date(row.paid_at).toISOString() : null,
+    pixQrCode: row.pix_qr_code,
+    pixQrCodeBase64: row.pix_qr_code_base64,
+    pixTicketUrl: row.pix_ticket_url,
+    pixExpiresAt: row.pix_expires_at
+      ? new Date(row.pix_expires_at).toISOString()
+      : null,
   };
 }
 
@@ -212,6 +262,7 @@ export function buildOrderTotals(
   coupon: string | undefined,
   shippingOptionId: string,
   customerCep: string,
+  paymentMethodInput?: unknown,
 ): {
   items: OrderItem[];
   subtotalCents: number;
@@ -220,9 +271,17 @@ export function buildOrderTotals(
   totalCents: number;
   shippingLabel: string;
   cep: string;
+  paymentMethod: PaymentMethod;
 } {
+  /* Quantity caps (audit 2026-12-26, M3): duplicate lines are
+     consolidated and the order is capped at 3 units per product /
+     5 units total, so a paid order can never exceed what the store
+     can actually buy and ship. Larger orders go to WhatsApp. */
+  const consolidated = consolidateQtyLines(items);
+  const qtyError = qtyLimitError(consolidated);
+  if (qtyError) throw new Error(qtyError);
   const built: OrderItem[] = [];
-  for (const item of items) {
+  for (const item of consolidated) {
     const product = productById(item.productId);
     if (!product) throw new Error("Produto não encontrado no catálogo.");
     if (!product.colors.some((c) => c.name === item.color)) {
@@ -248,9 +307,15 @@ export function buildOrderTotals(
   }
 
   const subtotalCents = built.reduce((sum, i) => sum + i.unitCents * i.qty, 0);
+  /* Coupon by payment method, recalculated here on the server: 10%
+     on Pix, 5% on credit card, nothing on boleto/balance/others.
+     A missing/invalid method is "outros" — never a discount by
+     default. Free PAC below still applies to the discounted
+     subtotal, exactly as before. */
+  const paymentMethod = normalizePaymentMethod(paymentMethodInput);
   const couponOk = (coupon ?? "").toUpperCase() === COUPON_CODE;
   const discountCents = couponOk
-    ? Math.round(subtotalCents * COUPON_RATE)
+    ? Math.round(subtotalCents * couponRateFor(paymentMethod))
     : 0;
 
   if (shippingOptionId === "retirada") {
@@ -269,6 +334,7 @@ export function buildOrderTotals(
       totalCents: subtotalCents - discountCents + shippingCents,
       shippingLabel: PICKUP_SHIPPING_LABEL,
       cep: "",
+      paymentMethod,
     };
   }
 
@@ -289,19 +355,46 @@ export function buildOrderTotals(
     totalCents,
     shippingLabel: `${option.name} · ${option.days} · ${shipInfo.region}`,
     cep: shipInfo.cep,
+    paymentMethod,
   };
 }
 
 /**
+ * Payment types excluded from the card-path Checkout Pro preference,
+ * so the 5% coupon total can only be paid by credit card: Pix
+ * (bank_transfer), boleto (ticket), debit, prepaid, Mercado Pago
+ * credit line (digital_currency), voucher, crypto and ATM. The
+ * account balance (account_money) cannot be excluded in Checkout Pro
+ * per Mercado Pago's documentation, so it remains the one possible
+ * exception on this path — it is accepted as a valid method when the
+ * payment is verified.
+ */
+const CARD_EXCLUDED_PAYMENT_TYPES = [
+  "bank_transfer",
+  "ticket",
+  "debit_card",
+  "prepaid_card",
+  "digital_currency",
+  "voucher_card",
+  "crypto_transfer",
+  "atm",
+] as const;
+
+/**
  * Creates a Mercado Pago Checkout Pro preference directly against the MP API
  * using the production Access Token from the environment. Returns the
- * production init_point (never the sandbox one).
+ * production init_point (never the sandbox one). Card orders (and
+ * legacy orders that already carry a coupon discount) get the
+ * card-only exclusions above with up to 12 installments; boleto/others
+ * orders get a plain preference at full price.
  */
 export async function createPreference(order: {
   code: string;
   totalCents: number;
   items: OrderItem[];
   customerEmail: string;
+  paymentMethod: PaymentMethod | null;
+  discountCents: number;
 }): Promise<{ preferenceId: string; initPoint: string }> {
   const token = process.env.MERCADO_PAGO_ACCESS_TOKEN;
   if (!token) {
@@ -315,12 +408,23 @@ export async function createPreference(order: {
   const siteUrl = (
     process.env.SITE_URL ?? "https://appleverse.com.br"
   ).replace(/\/$/, "");
+  /* Legacy orders (no stored method) that already have a discount
+     retry through the card path, so their discounted total cannot be
+     paid by Pix/boleto/balance; legacy orders without a discount and
+     explicit boleto/others orders keep the plain preference. */
+  const cardOnly =
+    order.paymentMethod === "cartao" ||
+    (order.paymentMethod === null && order.discountCents > 0);
+  /* Idempotency key per preference variant: a legacy discounted order
+     retrying through the card path must not get its old plain
+     preference back from Mercado Pago's idempotency cache. */
+  const idempotencyKey = `${order.code}-${cardOnly ? "cartao" : "outros"}`;
   const res = await fetch("https://api.mercadopago.com/checkout/preferences", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
-      "X-Idempotency-Key": order.code,
+      "X-Idempotency-Key": idempotencyKey,
     },
     body: JSON.stringify({
       items: [
@@ -345,6 +449,16 @@ export async function createPreference(order: {
          works even when the customer never returns to the site. */
       notification_url: `${siteUrl}/api/orders/webhook`,
       statement_descriptor: "APPLEVERSE",
+      ...(cardOnly
+        ? {
+            payment_methods: {
+              excluded_payment_types: CARD_EXCLUDED_PAYMENT_TYPES.map(
+                (id) => ({ id }),
+              ),
+              installments: 12,
+            },
+          }
+        : {}),
     }),
   });
   const data: unknown = await res.json().catch(() => null);
@@ -362,30 +476,191 @@ export async function createPreference(order: {
   return { preferenceId: pref.id ?? "", initPoint: pref.init_point };
 }
 
-/** Creates the preference for a saved order and persists the outcome. */
+/** How long a direct Pix charge stays payable (~24h). */
+const PIX_EXPIRATION_MS = 24 * 60 * 60 * 1000;
+
+export interface PixCharge {
+  paymentId: string;
+  paymentStatus: string;
+  qrCode: string;
+  qrCodeBase64: string;
+  ticketUrl: string | null;
+  expiresAt: string;
+}
+
+/**
+ * Creates a direct Pix payment (POST /v1/payments, payment_method_id
+ * "pix") for the order total — never a Checkout Pro preference, where
+ * the account balance cannot be excluded and would leak the 10%
+ * coupon. A fresh X-Idempotency-Key per attempt means an expired Pix
+ * can be regenerated as a brand-new charge on retry.
+ */
+export async function createPixPayment(order: {
+  code: string;
+  totalCents: number;
+  items: OrderItem[];
+  customerName: string;
+  customerEmail: string;
+}): Promise<PixCharge> {
+  const token = process.env.MERCADO_PAGO_ACCESS_TOKEN;
+  if (!token) {
+    throw new Error(
+      "MERCADO_PAGO_ACCESS_TOKEN não configurada nas variáveis de ambiente da Vercel.",
+    );
+  }
+  const summary = order.items
+    .map((i) => `${i.qty}x ${i.name} ${i.storage} ${i.color}`)
+    .join("; ");
+  const siteUrl = (
+    process.env.SITE_URL ?? "https://appleverse.com.br"
+  ).replace(/\/$/, "");
+  const expiresAt = new Date(Date.now() + PIX_EXPIRATION_MS);
+  /* Mercado Pago expects date_of_expiration with a numeric offset
+     (e.g. 2026-12-29T01:29:00.000-03:00), not a trailing Z. Brazil
+     has no DST, so America/Sao_Paulo is always -03:00. */
+  const expiresAtMp = new Date(expiresAt.getTime() - 3 * 60 * 60 * 1000)
+    .toISOString()
+    .replace(/Z$/, "-03:00");
+  const nameParts = order.customerName.trim().split(/\s+/).filter(Boolean);
+  const firstName = nameParts[0] ?? "Cliente";
+  const lastName = nameParts.slice(1).join(" ") || firstName;
+  const res = await fetch("https://api.mercadopago.com/v1/payments", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      "X-Idempotency-Key": randomUUID(),
+    },
+    body: JSON.stringify({
+      transaction_amount: order.totalCents / 100,
+      description: `Pedido AppleVerse ${order.code} — ${summary}`.slice(0, 240),
+      payment_method_id: "pix",
+      external_reference: order.code,
+      notification_url: `${siteUrl}/api/orders/webhook`,
+      date_of_expiration: expiresAtMp,
+      payer: {
+        email: order.customerEmail,
+        first_name: firstName,
+        last_name: lastName,
+      },
+    }),
+  });
+  const data: unknown = await res.json().catch(() => null);
+  if (!res.ok) {
+    const detail =
+      data && typeof data === "object" && "message" in data
+        ? String((data as { message: unknown }).message)
+        : `HTTP ${res.status}`;
+    throw new Error(`Mercado Pago recusou o pagamento Pix: ${detail}`);
+  }
+  const payment = data as {
+    id?: number | string;
+    status?: string;
+    date_of_expiration?: string;
+    point_of_interaction?: {
+      transaction_data?: {
+        qr_code?: string;
+        qr_code_base64?: string;
+        ticket_url?: string;
+      };
+    };
+  };
+  const tx = payment.point_of_interaction?.transaction_data;
+  if (!payment.id || !tx?.qr_code || !tx.qr_code_base64) {
+    throw new Error("Mercado Pago não retornou o QR Code do Pix.");
+  }
+  return {
+    paymentId: String(payment.id),
+    paymentStatus: payment.status ?? "pending",
+    qrCode: tx.qr_code,
+    qrCodeBase64: tx.qr_code_base64,
+    ticketUrl: tx.ticket_url ?? null,
+    expiresAt: payment.date_of_expiration ?? expiresAt.toISOString(),
+  };
+}
+
+/**
+ * True while the stored Pix charge can still be paid: QR present, not
+ * past its expiry and not in a final unpaid state. An expired or
+ * cancelled Pix must be regenerated, never handed back to the client.
+ */
+export function isPixChargePayable(row: OrderRow): boolean {
+  if (row.payment_method !== "pix" || !row.pix_qr_code) return false;
+  if (
+    row.payment_status === "cancelled" ||
+    row.payment_status === "rejected" ||
+    row.payment_status === "expired"
+  ) {
+    return false;
+  }
+  if (row.pix_expires_at) {
+    const expiry = new Date(row.pix_expires_at).getTime();
+    if (!Number.isNaN(expiry) && expiry <= Date.now()) return false;
+  }
+  return true;
+}
+
+/**
+ * Builds the payment for a saved order and persists the outcome:
+ * direct Pix charge for Pix orders, Checkout Pro preference (card-only
+ * or plain) for the rest. Already-paid orders and still-payable Pix
+ * charges / existing links are returned untouched; an expired Pix is
+ * regenerated with a new idempotency key.
+ */
 export async function generateCheckoutLink(code: string): Promise<OrderRow> {
   const row = await loadOrder(code);
   if (!row) throw new Error("Pedido não encontrado.");
-  if (row.status === "link_pronto" && row.init_point) return row;
+  if (row.paid_at) return row;
+  if (row.payment_method === "pix") {
+    if (row.status === "link_pronto" && isPixChargePayable(row)) return row;
+  } else if (row.status === "link_pronto" && row.init_point) {
+    return row;
+  }
   const sql = getSql();
   try {
     const items = JSON.parse(row.items_json) as OrderItem[];
-    const { preferenceId, initPoint } = await createPreference({
-      code: row.code,
-      totalCents: row.total_cents,
-      items,
-      customerEmail: row.customer_email,
-    });
-    await sql`
-      UPDATE orders
-      SET status = 'link_pronto', preference_id = ${preferenceId},
-          init_point = ${initPoint}, error = NULL, updated_at = now()
-      WHERE code = ${code}`;
+    if (row.payment_method === "pix") {
+      const pix = await createPixPayment({
+        code: row.code,
+        totalCents: row.total_cents,
+        items,
+        customerName: row.customer_name,
+        customerEmail: row.customer_email,
+      });
+      await sql`
+        UPDATE orders
+        SET status = 'link_pronto', preference_id = NULL, init_point = NULL,
+            payment_id = ${pix.paymentId},
+            payment_status = ${pix.paymentStatus},
+            pix_qr_code = ${pix.qrCode},
+            pix_qr_code_base64 = ${pix.qrCodeBase64},
+            pix_ticket_url = ${pix.ticketUrl},
+            pix_expires_at = ${pix.expiresAt}::timestamptz,
+            error = NULL, updated_at = now()
+        WHERE code = ${code}`;
+    } else {
+      const { preferenceId, initPoint } = await createPreference({
+        code: row.code,
+        totalCents: row.total_cents,
+        items,
+        customerEmail: row.customer_email,
+        paymentMethod:
+          row.payment_method === "cartao" || row.payment_method === "outros"
+            ? row.payment_method
+            : null,
+        discountCents: row.discount_cents,
+      });
+      await sql`
+        UPDATE orders
+        SET status = 'link_pronto', preference_id = ${preferenceId},
+            init_point = ${initPoint}, error = NULL, updated_at = now()
+        WHERE code = ${code}`;
+    }
   } catch (e) {
     const message =
       e instanceof Error
         ? e.message
-        : "Não foi possível gerar o link de pagamento no Mercado Pago.";
+        : "Não foi possível gerar o pagamento no Mercado Pago.";
     await sql`
       UPDATE orders
       SET status = 'falhou', error = ${message.slice(0, 400)},
@@ -420,6 +695,15 @@ function toEmailOrder(row: OrderRow): EmailOrder {
     customerEmail: row.customer_email,
     accessToken: row.access_token,
     initPoint: row.init_point,
+    paymentMethod:
+      row.payment_method === "pix" ||
+      row.payment_method === "cartao" ||
+      row.payment_method === "outros"
+        ? row.payment_method
+        : null,
+    pixExpiresAt: row.pix_expires_at
+      ? new Date(row.pix_expires_at).toISOString()
+      : null,
   };
 }
 
@@ -428,6 +712,7 @@ function toEmailOrder(row: OrderRow): EmailOrder {
  * (UPDATE ... WHERE email_created_sent_at IS NULL) runs before sending,
  * so concurrent calls cannot duplicate it; a failed send releases the
  * claim so a later retry (e.g. link regeneration) can try again.
+ * Pix orders qualify through their QR code instead of an init_point.
  * No-ops without RESEND_API_KEY and never throws into checkout.
  */
 export async function notifyOrderCreated(code: string): Promise<void> {
@@ -438,7 +723,9 @@ export async function notifyOrderCreated(code: string): Promise<void> {
     const claimed = (await sql`
       UPDATE orders SET email_created_sent_at = now(), updated_at = now()
       WHERE code = ${code} AND email_created_sent_at IS NULL
-        AND status = 'link_pronto' AND init_point IS NOT NULL
+        AND status = 'link_pronto'
+        AND (init_point IS NOT NULL
+             OR (payment_method = 'pix' AND pix_qr_code IS NOT NULL))
       RETURNING *`) as OrderRow[];
     const row = claimed[0];
     if (!row) return;
@@ -460,9 +747,16 @@ export async function notifyOrderCreated(code: string): Promise<void> {
  * Verifies a Mercado Pago payment server-side (never trusting browser
  * query params): fetches the payment with the production token and only
  * treats the order as paid when MP says approved, the external_reference
- * is this order, the currency is BRL and the amount matches the order
- * total. On approval, records the payment and sends the paid e-mail
- * exactly once (same claim pattern as notifyOrderCreated).
+ * is this order, the currency is BRL, the amount matches the order
+ * total AND the method matches the coupon path chosen at checkout —
+ * a discounted Pix order only counts when payment_method_id is "pix",
+ * a discounted card order only when payment_type_id is credit_card or
+ * account_money (the balance that Checkout Pro cannot exclude). A
+ * divergent method is logged and never marks the order paid nor sends
+ * the paid e-mail. Legacy orders without a stored method keep the old
+ * checks only, so payments already issued for them are not broken.
+ * On approval, records the payment and sends the paid e-mail exactly
+ * once (same claim pattern as notifyOrderCreated).
  * Returns the verified MP status, or null when it cannot be verified.
  */
 export async function verifyAndNotifyPayment(
@@ -481,6 +775,8 @@ export async function verifyAndNotifyPayment(
     external_reference?: string;
     transaction_amount?: number;
     currency_id?: string;
+    payment_method_id?: string;
+    payment_type_id?: string;
   } | null;
   if (!payment?.status || !payment.external_reference) return null;
   if (expectedCode && payment.external_reference !== expectedCode) return null;
@@ -488,29 +784,50 @@ export async function verifyAndNotifyPayment(
 
   await ensureSchema();
   const sql = getSql();
-  await sql`
-    UPDATE orders
-    SET payment_id = ${paymentId}, payment_status = ${payment.status},
-        updated_at = now()
-    WHERE code = ${code}`;
-
-  if (payment.status !== "approved") return payment.status;
-
   const row = await loadOrder(code);
   if (!row) return payment.status;
+
+  if (payment.status !== "approved") {
+    await sql`
+      UPDATE orders
+      SET payment_id = ${paymentId}, payment_status = ${payment.status},
+          updated_at = now()
+      WHERE code = ${code}`;
+    return payment.status;
+  }
+
   const amountOk =
     payment.currency_id === "BRL" &&
     typeof payment.transaction_amount === "number" &&
     Math.abs(payment.transaction_amount * 100 - row.total_cents) < 1;
   if (!amountOk) {
     console.error(
-      `Pagamento ${paymentId} aprovado mas valor/moeda não confere com o pedido ${code}; e-mail não enviado.`,
+      `Pagamento ${paymentId} aprovado mas valor/moeda não confere com o pedido ${code}; pedido não marcado como pago e e-mail não enviado.`,
+    );
+    return payment.status;
+  }
+
+  /* Method check: the discount was locked into the chosen path, so an
+     approved payment through any other method must not count as this
+     order paid (e.g. balance/boleto paying a Pix-discounted total). */
+  const methodOk =
+    row.payment_method === "pix"
+      ? payment.payment_method_id === "pix"
+      : row.payment_method === "cartao"
+        ? payment.payment_type_id === "credit_card" ||
+          payment.payment_type_id === "account_money"
+        : true;
+  if (!methodOk) {
+    console.error(
+      `Pagamento ${paymentId} aprovado por meio divergente (${payment.payment_method_id ?? "?"}/${payment.payment_type_id ?? "?"}) para o pedido ${code} (${row.payment_method}); pedido não marcado como pago e e-mail não enviado.`,
     );
     return payment.status;
   }
 
   await sql`
-    UPDATE orders SET paid_at = COALESCE(paid_at, now()), updated_at = now()
+    UPDATE orders
+    SET payment_id = ${paymentId}, payment_status = ${payment.status},
+        paid_at = COALESCE(paid_at, now()), updated_at = now()
     WHERE code = ${code}`;
 
   if (!process.env.RESEND_API_KEY) return payment.status;

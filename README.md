@@ -3,8 +3,10 @@
 Versão completa e independente da loja para rodar fora do Muse, no seu
 domínio **appleverse.com.br**: os mesmos 30 produtos (11 iPhones, 7 Apple
 Watches e 12 Macs), as mesmas fotos por cor, sacola, calculadora de entrega
-por CEP, cupom APPLEVERSE10, pedidos salvos e checkout do **Mercado Pago
-Checkout Pro em produção** (Pix, cartão em até 12x ou boleto).
+por CEP, cupom APPLEVERSE10 (**10% OFF no Pix e 5% OFF no cartão de
+crédito**; sem desconto no boleto, no saldo e em outros meios), pedidos
+salvos e pagamento pelo **Mercado Pago em produção** (Pix direto com QR
+Code, cartão em até 12x ou boleto).
 
 > Esta pasta é um projeto novo e separado. A loja dentro do Muse continua
 > existindo como seu painel de testes; a loja que vende de verdade é esta.
@@ -14,9 +16,9 @@ Checkout Pro em produção** (Pix, cartão em até 12x ou boleto).
 | Parte | Onde roda |
 |---|---|
 | Vitrine, sacola e checkout (React + Vite) | Vercel (site estático) |
-| Pedidos e link de pagamento (`/api/*`) | Funções serverless da Vercel |
+| Pedidos e pagamento (`/api/*`) | Funções serverless da Vercel |
 | Pedidos | Postgres (Neon, plano gratuito) |
-| Pagamento | Mercado Pago Checkout Pro — o Access Token fica **só** na variável de ambiente `MERCADO_PAGO_ACCESS_TOKEN`, nunca no código |
+| Pagamento | Mercado Pago (Pix direto via `/v1/payments` + Checkout Pro) — o Access Token fica **só** na variável de ambiente `MERCADO_PAGO_ACCESS_TOKEN`, nunca no código |
 
 O servidor recalcula todos os preços a partir do catálogo (`src/catalog.ts`
 e `api/_catalog.ts` — mantenha os dois iguais) antes de criar o pedido: o
@@ -32,6 +34,47 @@ variável `LOJA_ADMIN_KEY` ainda existir na Vercel, ela pode ser apagada.
 Para mudar um preço: edite o catálogo (as duas cópias), regenere as
 páginas estáticas e o feed, e faça um novo deploy.
 
+**Cupom por forma de pagamento (desde 28/12/2026):** o cliente escolhe
+a forma de pagamento na sacola/checkout **antes** de gerar o pagamento
+(Pix é o padrão) e o servidor recalcula tudo a partir dela: cupom
+APPLEVERSE10 vale 10% OFF no Pix e 5% OFF no cartão de crédito, e não
+vale no boleto, no saldo em conta nem em outros meios (sem
+`paymentMethod` válido, o servidor trata como "outros", sem desconto).
+O PAC grátis a partir de R$ 4.999 continua sobre o subtotal já com
+desconto, e os preços do catálogo não mudaram. Cada caminho trava o
+desconto na construção do pagamento:
+
+- **Pix:** pagamento Pix direto no servidor (`POST /v1/payments`,
+  `payment_method_id: "pix"`, validade de ~24h) — nunca preferência do
+  Checkout Pro, onde o saldo em conta não pode ser excluído e vazaria
+  os 10%. A confirmação do pedido mostra o QR Code, o código
+  copia-e-cola com botão de copiar, o valor e a validade, e atualiza
+  sozinha até aprovar; se o Pix expirar, o retry gera um QR novo.
+- **Cartão:** preferência do Checkout Pro com o total já com 5% (se
+  cupom) e `payment_methods.excluded_payment_types` excluindo Pix
+  (`bank_transfer`), boleto (`ticket`), débito, pré-pago, linha de
+  crédito (`digital_currency`), voucher, cripto e ATM, com até 12
+  parcelas (condições/juros exibidos no pagamento — nunca prometa
+  parcelamento sem juros). O saldo em conta (`account_money`) não pode
+  ser excluído no Checkout Pro e é a única exceção possível nesse
+  caminho.
+- **Boleto e outros meios:** preferência normal do Checkout Pro, sem
+  desconto do cupom; a sacola/checkout avisam isso quando o cupom está
+  aplicado.
+
+Pedidos antigos sem `payment_method`: com desconto, o retry usa as
+exclusões do caminho cartão; sem desconto, preferência normal. A
+verificação de pagamento (webhook e retorno) confere aprovado +
+`external_reference` + BRL + valor exato **e o meio**: pedido Pix com
+desconto só é marcado pago se `payment_method_id` for `pix`, e pedido
+cartão com desconto só se `payment_type_id` for `credit_card` ou
+`account_money`; meio divergente é logado e não marca pago nem envia o
+e-mail de aprovado. Na leitura do pedido com token, um Pix pendente é
+reverificado no Mercado Pago para a página atualizar mesmo sem webhook.
+As colunas novas (`payment_method`, `pix_qr_code`,
+`pix_qr_code_base64`, `pix_ticket_url`, `pix_expires_at`) são criadas
+por migração idempotente no primeiro uso.
+
 **Retirada em Campinas:** o checkout oferece "Retirada em Campinas
 (agendar pelo WhatsApp)" com frete R$ 0, validada no servidor como as
 demais opções e sem exigir endereço de entrega (só nome, e-mail e
@@ -39,11 +82,15 @@ telefone/WhatsApp). Depois que o pagamento é aprovado, o dia e o
 horário são agendados pelo WhatsApp da loja.
 
 **E-mails automáticos (Resend, desde 25/12/2026):** ao criar o pedido
-(com link de pagamento pronto) o cliente recebe "Pedido recebido" com
-itens, total, link do Mercado Pago e link pessoal de confirmação; quando
-o pagamento é verificado como aprovado no servidor — pelo webhook
-`/api/orders/webhook` (notification_url da preferência) ou, como reserva,
-pelo retorno à página de confirmação — recebe "Pagamento aprovado" com
+(com o pagamento pronto) o cliente recebe "Pedido recebido" com itens,
+total e link pessoal de confirmação — no Pix, com a instrução de pagar
+pelo QR Code/código na confirmação e a validade; no cartão/boleto, com
+o link do Mercado Pago. A linha de desconto nomeia o cupom e a forma
+(ex.: "Desconto do cupom APPLEVERSE10 no Pix"). Quando o pagamento é
+verificado como aprovado no servidor — pelo webhook
+`/api/orders/webhook` (notification_url do pagamento/preferência) ou,
+como reserva, pelo retorno/leitura da página de confirmação — recebe
+"Pagamento aprovado" com
 os próximos passos e o prazo/retirada. Cada e-mail sai uma única vez por
 pedido (trava no banco + chave de idempotência do Resend). Remetente:
 `AppleVerse <pedidos@enviar.appleverse.com.br>` (domínio verificado no
@@ -113,8 +160,9 @@ Depois de salvar as variáveis, faça um novo deploy
 ### 5. Teste antes do domínio
 
 Abra o endereço temporário do projeto (`seu-projeto.vercel.app`), monte um
-pedido e finalize: a loja cria o pedido, gera o link e o botão **Pagar no
-Mercado Pago** abre o checkout real. Com a credencial de produção, um
+pedido e finalize: no Pix, a confirmação mostra o QR Code/código
+copia-e-cola; no cartão/boleto, o botão **Pagar no Mercado Pago** abre o
+checkout real. Com a credencial de produção, um
 pagamento de verdade cai na sua conta — para testar sem dinheiro, troque
 temporariamente a variável pela credencial de **teste** num deploy de
 *Preview*, e volte para a de produção no deploy principal.
